@@ -1,0 +1,508 @@
+// Review screen for one company: email editor with live rule checks, why this company, the tailored resume, history.
+import { el, icon, api, header, modeChips, statusPill, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil } from './app.js';
+import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js';
+
+const chips = header('home');
+const main = document.getElementById('main');
+const companyId = Number(location.pathname.split('/').pop());
+let D = null; // company payload
+let S = null; // status
+let dirty = false;
+let editor = null; // { subject, body, refresh() }
+
+const SOURCE_WORDS = {
+  careers_page: ['Published on their careers page', 3], contact_page: ['Published on their contact page', 3], about_page: ['Published on their about page', 3],
+  job_post: ['Named in the job post', 3], web_page: ['Published on their website', 3], added_by_kartik: ['Added by you', 3],
+  seen_in_search: ['Seen in a search result, not on their site', 2],
+};
+
+function skeletonPage() {
+  main.replaceChildren(
+    el('div', { class: 'skel line', style: 'width:160px' }),
+    el('div', { class: 'skel line', style: 'width:300px;height:28px;margin:8px 0 24px' }),
+    el('div', { class: 'grid cols-2' },
+      el('div', { class: 'card card-body' }, skeleton('line', 3), el('div', { class: 'skel block', style: 'height:280px' })),
+      el('div', { class: 'card card-body' }, skeleton('line', 6))));
+}
+
+// ---------- header + queue navigation
+function queue() {
+  try { return JSON.parse(sessionStorage.getItem('reviewQueue') || '[]'); } catch { return []; }
+}
+function queueNav() {
+  const q = queue();
+  const i = q.indexOf(companyId);
+  if (i < 0 || q.length < 2) return null;
+  const go = (j) => { if (q[j]) location.href = `/company/${q[j]}`; };
+  const prev = el('button', { class: 'small', type: 'button', 'aria-label': 'Previous in review queue (K)', onclick: () => go(i - 1) }, icon('chevronL'));
+  const next = el('button', { class: 'small', type: 'button', 'aria-label': 'Next in review queue (J)', onclick: () => go(i + 1) }, icon('chevronR'));
+  if (i === 0) disable(prev, 'This is the first one in the queue');
+  if (i === q.length - 1) disable(next, 'This is the last one in the queue');
+  return el('div', { class: 'qnav' }, prev, el('span', { text: `${i + 1} of ${q.length} to review` }), next, el('span', { class: 'sr-only', text: 'Keys: J next, K previous, E edit, D draft' }));
+}
+
+function head() {
+  const c = D.company;
+  const post = D.jobPosts[0];
+  return el('div', {},
+    el('div', { class: 'crumbs' }, el('a', { href: '/' }, 'Today'), icon('chevronR'), el('span', { text: c.name })),
+    el('div', { class: 'review-head' },
+      el('div', {},
+        el('h1', { text: c.name }),
+        el('div', { class: 'meta' },
+          statusPill(S.status, { large: true }),
+          c.website ? extLink(c.website, hostOf(c.website)) : el('span', { class: 'muted', text: 'No website yet' }),
+          post ? el('span', { text: post.title + (post.location ? `, ${post.location}` : '') }) : null,
+          el('span', { class: 'muted', title: 'API spend on this company', text: `${usd(D.cost_usd)} (${inr(D.cost_usd, D.usd_to_inr)})` }))),
+      queueNav()));
+}
+
+// ---------- banners: what is going on and what to do
+function banner(tone, iconName, title, text, ...actions) {
+  return el('div', { class: `banner ${tone}`, role: tone === 'bad' ? 'alert' : 'status' }, icon(iconName),
+    el('div', { class: 'grow' }, el('div', { class: 't', text: title }), text ? el('div', { text }) : null),
+    actions.length ? el('div', { class: 'row' }, actions) : null);
+}
+
+const STEPS = [['found', 'Find'], ['researched', 'Research'], ['contact_found', 'Contact'], ['email_ready', 'Write']];
+function steps() {
+  const order = STEPS.map((s) => s[0]);
+  const at = order.indexOf(D.company.stage);
+  return el('div', { class: 'steps', 'aria-label': 'Progress' }, STEPS.map(([k, label], i) => {
+    const cls = i < at + 1 ? 'done' : i === at + 1 ? 'on' : '';
+    return el('span', { class: cls }, i ? el('span', { 'aria-hidden': 'true', text: '›  ' }) : null, i === at + 1 ? icon('spinner') : i <= at ? icon('check') : null, label);
+  }));
+}
+
+function banners() {
+  const k = S.status.key;
+  const out = [];
+  if (k === 'working') out.push(banner('info', 'clock', `${S.status.label}...`, 'This takes about a minute. The page updates by itself.', steps()));
+  if (k === 'error') {
+    out.push(banner('bad', 'alert', 'This company hit a problem', S.status.detail || 'Something went wrong.',
+      el('button', { type: 'button', class: 'primary small', onclick: (e) => retry(e.currentTarget) }, icon('refresh'), 'Retry')));
+  }
+  if (k === 'needs_website') out.push(websiteForm());
+  if (k === 'check') out.push(banner('warn', 'eye', 'Needs your check before drafting', S.status.detail || 'Read the email and the fact check carefully.'));
+  if (k === 'no_contact') {
+    out.push(banner('info', 'info', 'No public email address was found',
+      'The system never guesses addresses. Apply on their careers page, or add an address you found published on a public page.',
+      D.company.careers_url ? el('a', { class: 'btn small primary', href: D.company.careers_url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Careers page') : null,
+      el('button', { type: 'button', class: 'small', onclick: editContact }, icon('plus'), 'Add contact')));
+  }
+  if (k === 'queued') out.push(banner('info', 'clock', 'Waiting to be researched', 'It will be picked up in the next daily run, or start it now.',
+    el('button', { type: 'button', class: 'small primary', onclick: (e) => retry(e.currentTarget, 'Research started') }, icon('play'), 'Research now')));
+  if (k === 'skipped') out.push(banner('info', 'skip', 'You skipped this company', null, el('button', { type: 'button', class: 'small', onclick: (e) => unskip(e.currentTarget) }, 'Undo skip')));
+  if (k === 'suppressed') out.push(banner('info', 'ban', 'On the do-not-contact list', 'Nothing will ever be drafted to this domain. Remove it in Settings if that was a mistake.'));
+  return out;
+}
+
+function websiteForm() {
+  const input = el('input', { type: 'url', name: 'website', placeholder: 'https://company.com', required: true, 'aria-describedby': 'web-err', 'aria-label': 'Company website' });
+  const err = el('div', { class: 'field-error', id: 'web-err', 'aria-live': 'polite' });
+  const form = el('form', { class: 'row', style: 'margin-top:8px', novalidate: true }, input, el('button', { type: 'submit', class: 'primary small' }, 'Save and research'));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    input.removeAttribute('aria-invalid');
+    if (!input.value.trim()) { err.textContent = 'Enter the company website'; input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
+    await withBusy(form.querySelector('button'), 'Saving', async () => {
+      try {
+        await api('POST', `/api/companies/${companyId}/website`, { website: input.value.trim() });
+        await api('POST', `/api/companies/${companyId}/process`);
+        toast('Website saved. Research has started.');
+        await load();
+        watch();
+      } catch (ex) { err.textContent = ex.message; input.setAttribute('aria-invalid', 'true'); input.focus(); }
+    });
+  });
+  return el('div', { class: 'banner warn' }, icon('globe'), el('div', { class: 'grow' },
+    el('div', { class: 't', text: 'Set the company\'s own website' }),
+    el('div', { text: 'This company came from a job board, so its real website is not known yet. Nothing is researched until you set it.' }),
+    form, err));
+}
+
+// ---------- email editor
+const RULE_ROWS = [
+  ['word_count', () => `Length ${BODY_MIN_WORDS}-${BODY_MAX_WORDS} words`],
+  ['banned_phrase', () => 'No cliches or banned words'],
+  ['em_dash', () => 'No em dashes'],
+  ['exclamation', () => 'At most one exclamation mark'],
+  ['bullets', () => 'No bullet lists'],
+  ['placeholder', () => 'No unfilled placeholders'],
+  ['subject', () => 'Subject short and plain'],
+  ['markdown', () => 'Plain text, no markdown'],
+];
+
+function emailCard(email) {
+  const editable = email.status === 'ready';
+  const contact = D.contacts.find((c) => c.is_primary) || D.contacts[0];
+  const subject = el('input', { class: 'subject-input', id: 'subject', value: email.subject, 'aria-label': 'Subject', readonly: !editable || null });
+  const body = el('textarea', { class: 'body-input', id: 'body', rows: 16, 'aria-label': 'Email body', readonly: !editable || null });
+  body.value = email.body;
+  const counter = el('span', { class: 'counter', 'aria-live': 'polite' });
+  const checks = el('ul', { class: 'checks', 'aria-label': 'Writing rules' });
+  const saveBtn = el('button', { type: 'button', class: 'small', onclick: (e) => save(e.currentTarget, email) }, 'Save changes');
+  const saveState = el('span', { class: 'small muted', 'aria-live': 'polite' });
+
+  // The body grows with its text so the whole email, signature included, is visible without an inner scrollbar.
+  const fit = () => { body.style.height = 'auto'; body.style.height = `${body.scrollHeight + 4}px`; };
+  body.addEventListener('input', fit);
+
+  function refresh() {
+    const r = checkRules({ subject: subject.value, body: body.value, signature: D.signature });
+    counter.textContent = `${r.words} words`;
+    counter.className = `counter ${r.words >= BODY_MIN_WORDS && r.words <= BODY_MAX_WORDS ? 'ok' : 'bad'}`;
+    checks.replaceChildren(...RULE_ROWS.map(([rule, label]) => {
+      const bad = r.issues.filter((i) => i.rule === rule);
+      return el('li', { class: bad.length ? 'no' : 'ok' }, icon(bad.length ? 'x' : 'check'),
+        el('span', {}, label(), bad.length ? el('span', { class: 'muted', text: `: ${bad.map((b) => b.detail).join('; ')}` }) : null));
+    }));
+    saveBtn.hidden = !editable || !dirty;
+    return r;
+  }
+  for (const input of [subject, body]) {
+    input.addEventListener('input', () => { dirty = true; saveState.textContent = 'Unsaved changes'; refresh(); });
+  }
+  editor = { subject, body, refresh, email, fit };
+  refresh();
+
+  const att = el('span', { id: 'att-name', class: 'muted', text: 'Resume' });
+  const to = contact
+    ? el('span', {}, el('b', { text: contact.email }), contact.name ? el('span', { class: 'muted', text: ` (${contact.name}${contact.role ? `, ${contact.role}` : ''})` }) : null)
+    : el('span', { class: 'muted', text: 'No contact' });
+
+  return el('section', { class: 'card card-body', 'aria-labelledby': 'email-h' },
+    el('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:12px' },
+      el('h2', { id: 'email-h', text: email.status === 'ready' ? 'Email' : 'Email (in Gmail, read only)' }), counter),
+    el('div', { class: 'email-to' },
+      el('span', { class: 'k', text: 'To' }), to,
+      el('span', { class: 'k', text: 'Attach' }), el('span', {}, icon('file'), ' ', att)),
+    el('label', { class: 'sr-only', for: 'subject', text: 'Subject' }), subject,
+    el('label', { class: 'sr-only', for: 'body', text: 'Body' }), body,
+    checks,
+    el('div', { class: 'save-row' }, saveBtn, saveState),
+    actionsBar(email));
+}
+
+function actionsBar(email) {
+  const gmailOn = D.gmail?.connected;
+  const bar = el('div', { class: 'actions-bar' });
+  if (email.status === 'ready') {
+    const primary = el('button', { type: 'button', class: 'primary', id: 'draft-btn', onclick: (e) => createDraft(e.currentTarget, email) },
+      icon(gmailOn ? 'mail' : 'download'), gmailOn ? 'Create Gmail draft' : 'Download .eml');
+    if (!email.to_email) disable(primary, 'Add a contact first');
+    bar.append(primary,
+      el('button', { type: 'button', onclick: (e) => regenerate(e.currentTarget) }, icon('refresh'), 'Regenerate'),
+      el('button', { type: 'button', onclick: editContact }, icon('edit'), 'Edit contact'));
+    if (!gmailOn) bar.append(el('span', { class: 'small muted', text: 'Gmail is not connected, so the email downloads as a file you can open in your mail app.' }));
+  } else if (email.status === 'drafted') {
+    bar.append(el('a', { class: 'btn primary', href: 'https://mail.google.com/mail/u/0/#drafts', target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open Gmail drafts'),
+      el('span', { class: 'small muted', text: 'Read it in Gmail and press Send yourself. This app never sends.' }));
+    if (D.mode === 'mock') bar.append(el('button', { type: 'button', class: 'small ghost', onclick: (e) => mockAct(e.currentTarget, 'simulate-send', { daysAgo: 7 }, 'Marked as sent 7 days ago (demo)') }, 'Simulate send (demo)'));
+  } else if (email.status === 'sent') {
+    bar.append(el('span', { class: 'small', text: `Sent ${fmtDate(email.sent_at)}. Waiting for a reply.` }));
+    if (D.mode === 'mock') bar.append(el('button', { type: 'button', class: 'small ghost', onclick: (e) => mockAct(e.currentTarget, 'simulate-reply', {}, 'Reply simulated (demo)') }, 'Simulate reply (demo)'));
+  }
+  bar.append(el('span', { class: 'spacer' }));
+  if (!['skipped', 'suppressed', 'interview', 'rejected'].includes(D.company.stage)) {
+    bar.append(el('button', { type: 'button', class: 'danger small', onclick: (e) => skip(e.currentTarget) }, icon('skip'), 'Skip'));
+  }
+  return bar;
+}
+
+// ---------- right column: why this company
+function whyCard() {
+  const b = D.research?.brief;
+  const post = D.jobPosts[0];
+  const parts = [el('h2', { text: 'Why this company' })];
+  if (post) {
+    parts.push(el('h3', { text: 'Job post' }), el('div', { class: 'fact' }, extLink(post.url, post.title), post.location ? el('span', { class: 'date', text: post.location }) : null),
+      post.match_reason ? el('p', { class: 'small muted', text: post.match_reason }) : null);
+  }
+  if (!b) {
+    parts.push(el('p', { class: 'muted', text: 'Not researched yet.' }));
+    return el('section', { class: 'card card-body stack' }, parts);
+  }
+  const fact = (f, extra) => el('div', { class: 'fact' }, f.text || f.name, extra ? el('span', { class: 'date', text: extra }) : null, f.source_url ? el('a', { class: 'src', href: f.source_url, target: '_blank', rel: 'noopener noreferrer', text: hostOf(f.source_url) || 'source' }) : null);
+  if (b.what_they_build) parts.push(el('h3', { text: 'What they build' }), fact(b.what_they_build), b.who_for ? fact(b.who_for) : null);
+  if (b.hooks?.length) parts.push(el('h3', { text: 'Hooks to your work' }), el('div', {}, b.hooks.map((h) => el('div', { class: 'hook' }, h.hook, ' ', h.source_url ? el('a', { class: 'src small', href: h.source_url, target: '_blank', rel: 'noopener noreferrer', text: hostOf(h.source_url) }) : null))));
+  if (b.recent?.length) parts.push(el('h3', { text: 'Recent' }), el('div', {}, b.recent.map((r) => fact(r, r.date))));
+  if (b.tech_stack?.length) parts.push(el('h3', { text: 'Tech stack' }), el('p', { class: 'small' }, b.tech_stack.map((t, i) => [i ? ', ' : '', el('a', { href: t.source_url, target: '_blank', rel: 'noopener noreferrer', text: t.name })])));
+  const links = [b.linkedin_url && extLink(b.linkedin_url, 'LinkedIn'), b.github_url && extLink(b.github_url, 'GitHub'), (b.careers_url || D.company.careers_url) && extLink(b.careers_url || D.company.careers_url, 'Careers')].filter(Boolean);
+  if (links.length) parts.push(el('p', { class: 'row small' }, links));
+  parts.push(contactBlock());
+  const email = initialEmail();
+  if (email?.checker) parts.push(checkerBlock(email.checker));
+  return el('section', { class: 'card card-body stack', 'aria-label': 'Why this company' }, parts);
+}
+
+function contactBlock() {
+  const c = D.contacts.find((x) => x.is_primary) || D.contacts[0];
+  if (!c) return el('div', {}, el('h3', { text: 'Contact' }), el('p', { class: 'small muted', text: 'No public address found.' }));
+  const [how, level] = SOURCE_WORDS[c.source_kind] || ['Found on a public page', 2];
+  const conf = el('span', { class: `conf c${level}`, 'aria-hidden': 'true' }, el('i'), el('i'), el('i'));
+  return el('div', {}, el('h3', { text: 'Contact' }),
+    el('dl', { class: 'kv' },
+      el('dt', { text: 'Email' }), el('dd', { text: c.email }),
+      c.name ? [el('dt', { text: 'Name' }), el('dd', { text: `${c.name}${c.role ? `, ${c.role}` : ''}` })] : null,
+      el('dt', { text: 'Confidence' }), el('dd', {}, conf, `${level === 3 ? 'High' : 'Medium'}: ${how}`),
+      el('dt', { text: 'Source' }), el('dd', {}, extLink(c.source_url))),
+    el('button', { type: 'button', class: 'small ghost', style: 'margin-top:4px', onclick: editContact }, icon('edit'), 'Edit contact'));
+}
+
+function checkerBlock(ch) {
+  const claims = ch.claims || [];
+  return el('div', {},
+    el('h3', {}, 'Fact check ', ch.passed ? el('span', { class: 'pill tone-good' }, icon('check'), 'Passed') : el('span', { class: 'pill tone-warn' }, icon('alert'), 'Flagged')),
+    ch.edited_by_user ? el('p', { class: 'small muted', text: 'You edited the email after the fact check. Rules are re-checked live; claims you added are not.' }) : null,
+    claims.length ? el('ul', { class: 'claims' }, claims.map((c) => el('li', { class: c.verified ? 'ok' : 'no' }, icon(c.verified ? 'check' : 'x'),
+      el('div', {}, el('span', { text: c.claim }), ' ',
+        c.source_url ? el('a', { class: 'small', href: c.source_url, target: '_blank', rel: 'noopener noreferrer', text: hostOf(c.source_url) }) : null,
+        !c.source_url && c.evidence ? el('span', { class: 'small muted', text: `resume: "${String(c.evidence).slice(0, 80)}"` }) : null,
+        c.why ? el('div', { class: 'small', style: 'color:var(--bad)', text: c.why }) : null)))) : null,
+    (ch.issues || []).filter((i) => !/unsupported_(company|candidate)_claim/.test(i.rule)).map((i) => el('p', { class: 'small', style: 'color:var(--bad)', text: i.detail })));
+}
+
+// ---------- resume
+async function resumeCard() {
+  const box = el('section', { class: 'card card-body', id: 'resume', 'aria-labelledby': 'resume-h' }, el('h2', { id: 'resume-h', text: 'Resume attached to this email' }), skeleton('line', 3));
+  loadResume(box);
+  return box;
+}
+
+async function loadResume(box) {
+  let r;
+  try { r = await api('GET', `/api/companies/${companyId}/resume`); } catch (err) {
+    box.replaceChildren(el('h2', { text: 'Resume' }), el('p', { class: 'muted', text: `Could not load the resume: ${err.message}` }));
+    return;
+  }
+  const attName = document.getElementById('att-name');
+  if (!r.available) {
+    box.replaceChildren(el('h2', { text: 'Resume' }), emptyState({ iconName: 'file', title: 'Base resume not found', text: r.error }));
+    return;
+  }
+  const row = r.row;
+  const tailored = r.using === 'tailored' && row?.built && !row?.error;
+  if (attName) attName.textContent = tailored ? row.file_name : 'Your base resume PDF';
+  const seg = el('div', { class: 'seg', role: 'group', 'aria-label': 'Which resume to attach' },
+    el('button', { type: 'button', 'aria-pressed': String(r.using === 'tailored'), onclick: (e) => switchResume(e.currentTarget, true, box) }, 'Tailored'),
+    el('button', { type: 'button', 'aria-pressed': String(r.using === 'base'), onclick: (e) => switchResume(e.currentTarget, false, box) }, 'Base'));
+  if (!r.tailorSetting) for (const b of seg.querySelectorAll('button')) disable(b, 'Tailoring is off in Settings > Resume');
+  const frame = el('iframe', { class: 'resume-frame', title: 'Resume preview', src: `${r.previewUrl}?t=${Date.now()}`, sandbox: '' });
+  const changes = tailored && row.changes?.length
+    ? el('ul', { class: 'changes' }, row.changes.map((c) => el('li', { text: c.text })))
+    : el('p', { class: 'muted small', text: r.using === 'base' ? 'Your base resume is attached unchanged.' : row?.error ? `Tailoring failed: ${row.error}. The base resume will be attached.` : 'Not tailored yet. It is built when the email is written.' });
+  box.replaceChildren(
+    el('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:12px' },
+      el('h2', { id: 'resume-h', text: 'Resume attached to this email' }),
+      el('div', { class: 'row' }, seg,
+        el('a', { class: 'btn small', href: `${r.pdfUrl}?download=1` }, icon('download'), 'PDF'),
+        el('button', { type: 'button', class: 'small ghost', onclick: (e) => rebuildResume(e.currentTarget, box) }, icon('refresh'), 'Rebuild'))),
+    el('div', { class: 'resume-wrap' }, frame,
+      el('div', {},
+        el('h3', { text: 'What changed vs your base resume' }), changes,
+        tailored ? el('p', { class: 'small muted', style: 'margin-top:12px' }, `${row.role} focus, ${row.pages} page${row.pages === 1 ? '' : 's'}. `,
+          'Only order and selection change. Every word comes from your base resume, checked in code before the PDF is made.') : null)));
+}
+
+async function switchResume(btn, useTailored, box) {
+  await act(btn, 'Switching', () => api('POST', `/api/companies/${companyId}/resume`, { use_tailored: useTailored }), { ok: useTailored ? 'Tailored resume will be attached' : 'Base resume will be attached' });
+  loadResume(box);
+}
+async function rebuildResume(btn, box) {
+  const out = await act(btn, 'Rebuilding', () => api('POST', `/api/companies/${companyId}/resume/rebuild`), { ok: 'Resume rebuilt' });
+  if (out) loadResume(box);
+}
+
+// ---------- follow-up, reply, timeline, outcome
+function followupCard() {
+  const f = D.emails.find((e) => e.kind === 'followup');
+  if (!f) return null;
+  return el('section', { class: 'card card-body' },
+    el('div', { class: 'row', style: 'justify-content:space-between' }, el('h2', { text: 'Follow-up' }),
+      statusPill({ tone: f.status === 'ready' ? 'accent' : 'progress', icon: 'reply', label: f.status === 'ready' ? 'Ready' : f.status === 'drafted' ? 'Draft in Gmail' : f.status })),
+    el('p', { class: 'small muted', text: 'Goes in the same Gmail thread. Only a draft: you press Send.' }),
+    el('div', { class: 'reply', text: `${f.subject}\n\n${f.body}` }),
+    f.status === 'ready' ? el('div', { class: 'actions-bar' }, el('button', { type: 'button', class: 'primary', onclick: (e) => createDraft(e.currentTarget, f) }, icon('mail'), D.gmail?.connected ? 'Create follow-up draft' : 'Download .eml')) : null);
+}
+
+function replyCard() {
+  const e = initialEmail();
+  if (!e?.replied_at) return null;
+  return el('section', { class: 'card card-body' }, el('h2', { text: `They replied ${rel(e.replied_at)}` }),
+    e.reply_snippet ? el('div', { class: 'reply', text: e.reply_snippet }) : null,
+    el('p', { class: 'small muted', text: 'Read the full reply in Gmail, then mark the outcome here.' }));
+}
+
+async function timelineCard() {
+  const box = el('section', { class: 'card card-body', 'aria-labelledby': 'tl-h' }, el('h2', { id: 'tl-h', text: 'History' }));
+  try {
+    const { items } = await api('GET', `/api/companies/${companyId}/timeline`);
+    box.append(items.length ? el('ol', { class: 'timeline' }, items.slice().reverse().map((t) => el('li', { class: t.tone === 'bad' ? 'bad' : '' },
+      el('div', { class: 'when', text: fmtDate(t.at) }), el('div', {}, el('b', { text: t.label }), t.detail ? el('span', { class: 'muted', text: ` ${t.detail}` }) : null))))
+      : el('p', { class: 'muted small', text: 'Nothing yet.' }));
+  } catch (err) { box.append(el('p', { class: 'muted', text: err.message })); }
+  return box;
+}
+
+function outcomeCard() {
+  const stage = D.company.stage;
+  if (!['drafted', 'sent', 'replied', 'interview', 'rejected'].includes(stage)) return null;
+  const btn = (outcome, label, iconName) => el('button', { type: 'button', class: stage === outcome ? 'primary' : '', 'aria-pressed': String(stage === outcome),
+    onclick: (e) => act(e.currentTarget, 'Saving', () => api('POST', `/api/companies/${companyId}/outcome`, { outcome }), { ok: `Marked as ${outcome}` }).then((o) => o && load()) }, icon(iconName), label);
+  return el('section', { class: 'card card-body' }, el('h2', { text: 'Outcome' }), el('p', { class: 'small muted', text: 'Got a call or a no? Record it so the queue stays accurate.' }),
+    el('div', { class: 'row' }, btn('interview', 'Interview', 'star'), btn('rejected', 'Rejected', 'x')));
+}
+
+// ---------- actions
+const initialEmail = () => D.emails.find((e) => e.kind === 'initial');
+
+async function save(btn, email) {
+  if (!editor) return true;
+  const out = await act(btn, 'Saving', () => api('PUT', `/api/emails/${email.id}`, { subject: editor.subject.value, body: editor.body.value }), { ok: 'Saved' });
+  if (out) { dirty = false; editor.refresh(); const s = btn?.parentElement?.querySelector('.muted'); if (s) s.textContent = 'Saved'; }
+  return !!out;
+}
+
+async function createDraft(btn, email) {
+  if (email.kind === 'initial' && dirty && !(await save(null, email))) return;
+  if (email.kind === 'initial' && editor) {
+    const r = editor.refresh();
+    if (!r.passed && !(await confirmDialog({ title: 'Some writing rules fail', body: r.issues.map((i) => i.detail).join('. '), confirm: 'Create anyway' }))) return;
+  }
+  const out = await act(btn, D.gmail?.connected ? 'Creating draft' : 'Preparing file', () => api('POST', `/api/emails/${email.id}/draft`), { fail: 'Could not create the draft' });
+  if (!out) return;
+  if (out.ok) {
+    toast('Draft created in Gmail with the resume attached. Open Gmail to read and send it.', { action: { label: 'Open Gmail', run: () => window.open('https://mail.google.com/mail/u/0/#drafts', '_blank', 'noopener') } });
+    dirty = false;
+    await load();
+  } else {
+    location.href = out.url;
+    toast('Downloaded the .eml file with the resume attached. Open it in your mail app to send.', { tone: 'info' });
+  }
+}
+
+async function regenerate(btn) {
+  const ok = await confirmDialog({ title: 'Write this email again?', body: `${dirty ? 'Your unsaved edits will be lost. ' : ''}${D.mode === 'mock' ? '' : 'This makes a new Claude API call (about $0.01). '}The new version is checked against the same rules.`, confirm: 'Regenerate' });
+  if (!ok) return;
+  const out = await act(btn, 'Writing', () => api('POST', `/api/companies/${companyId}/regenerate`), { ok: 'New version written' });
+  if (out) { dirty = false; await load(); }
+}
+
+function editContact() {
+  const c = D.contacts.find((x) => x.is_primary);
+  formDialog({
+    title: c ? 'Edit contact' : 'Add a contact',
+    intro: 'Only use an address published on a public page (careers, contact, a job post). Never a guessed one.',
+    submit: 'Save contact',
+    fields: [
+      { name: 'email', label: 'Email', type: 'email', value: c?.email, required: true },
+      { name: 'source_url', label: 'Public page where it is published', type: 'url', value: c?.source_kind === 'added_by_kartik' ? c.source_url : '', placeholder: 'https://company.com/careers', required: true },
+      { name: 'name', label: 'Name', value: c?.name || '', help: 'Optional' },
+      { name: 'role', label: 'Role', value: c?.role || '', help: 'Optional, e.g. Talent partner' },
+    ],
+    onSubmit: async (v) => {
+      await api('POST', `/api/companies/${companyId}/contact`, { email: v.email, source_url: v.source_url, name: v.name || null, role: v.role || null });
+      toast('Contact saved');
+      await load();
+    },
+  });
+}
+
+async function skip(btn) {
+  const ok = await confirmDialog({ title: `Skip ${D.company.name}?`, body: 'It leaves the queue and nothing more is drafted. You can undo this.', confirm: 'Skip company', danger: true });
+  if (!ok) return;
+  const out = await act(btn, 'Skipping', () => api('POST', `/api/companies/${companyId}/skip`));
+  if (!out) return;
+  toast(`${D.company.name} skipped`, { tone: 'info', action: { label: 'Undo', run: () => unskip(null) } });
+  const q = queue().filter((id) => id !== companyId);
+  sessionStorage.setItem('reviewQueue', JSON.stringify(q));
+  await load();
+}
+
+async function unskip(btn) {
+  const out = await act(btn, 'Restoring', () => api('POST', `/api/companies/${companyId}/unskip`), { ok: 'Back in the queue', fail: 'Could not undo' });
+  if (out) await load();
+}
+
+async function retry(btn, msg = 'Started again') {
+  const out = await act(btn, 'Starting', () => api('POST', `/api/companies/${companyId}/retry`), { ok: msg });
+  if (out) { await load(); watch(); }
+}
+
+async function mockAct(btn, what, body, msg) {
+  const e = initialEmail();
+  const out = await act(btn, 'Working', () => api('POST', `/api/mock/emails/${e.id}/${what}`, body), { ok: msg });
+  if (out) setTimeout(load, 2500);
+}
+
+// While the company is being worked on, poll its status and reload when it settles.
+let watching = false;
+async function watch() {
+  if (watching) return;
+  watching = true;
+  await pollUntil(async () => {
+    const s = await api('GET', `/api/companies/${companyId}/status`);
+    if (s.status.key !== 'working' && s.status.key !== 'queued') return s;
+    if (s.status.label !== S?.status.label) { S = s; render(); }
+    return null;
+  }, { ms: 2500, max: 300_000 });
+  watching = false;
+  await load();
+}
+
+// ---------- render
+async function render() {
+  const email = initialEmail();
+  const kids = [head(), ...banners()];
+  if (email) {
+    kids.push(el('div', { class: 'grid cols-2' }, emailCard(email), whyCard()));
+    kids.push(replyCard(), followupCard());
+    kids.push(await resumeCard());
+  } else if (D.research) {
+    editor = null;
+    kids.push(el('div', { class: 'grid cols-2' },
+      el('section', { class: 'card' }, emptyState({ iconName: 'mail', title: 'No email yet',
+        text: S.status.key === 'no_contact' ? 'An email is written once there is a public contact.' : S.status.key === 'working' ? 'The email is being written now.' : 'The email is written after a contact is found.' })),
+      whyCard()));
+  } else {
+    editor = null;
+    kids.push(el('div', { class: 'card' }, emptyState({ iconName: 'search', title: 'Not researched yet', text: 'Research, the contact and the email appear here as each step finishes.' })));
+  }
+  kids.push(el('div', { class: 'grid cols-2', style: 'margin-top:16px' }, await timelineCard(), outcomeCard()));
+  main.replaceChildren(...kids.filter(Boolean));
+  editor?.fit();
+  main.setAttribute('aria-busy', 'false');
+  document.title = `${D.company.name} - Job Outreach`;
+}
+
+async function load() {
+  try {
+    [D, S] = await Promise.all([api('GET', `/api/companies/${companyId}`), api('GET', `/api/companies/${companyId}/status`)]);
+    modeChips(chips, D);
+    dirty = false;
+    await render();
+    if (['working', 'queued'].includes(S.status.key) && S.busy) watch();
+  } catch (err) {
+    main.replaceChildren(el('div', { class: 'card' }, emptyState({ iconName: 'alert', title: err.status === 404 ? 'Company not found' : 'Could not load this company', text: err.message,
+      action: el('a', { class: 'btn', href: '/' }, 'Back to Today') })));
+    main.setAttribute('aria-busy', 'false');
+  }
+}
+
+// ---------- keyboard: J/K next/prev, E edit, D draft (not while typing)
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+  if (typing) { if (e.key === 'Escape') document.activeElement.blur(); return; }
+  const q = queue(); const i = q.indexOf(companyId);
+  if (e.key === 'j' && i >= 0 && q[i + 1]) location.href = `/company/${q[i + 1]}`;
+  else if (e.key === 'k' && i > 0) location.href = `/company/${q[i - 1]}`;
+  else if (e.key === 'e' && editor && !editor.body.readOnly) { e.preventDefault(); editor.body.focus(); }
+  else if (e.key === 'd') { const b = document.getElementById('draft-btn'); if (b) { e.preventDefault(); b.click(); } }
+});
+window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+skeletonPage();
+load();

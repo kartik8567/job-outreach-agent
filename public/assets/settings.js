@@ -1,95 +1,222 @@
-const { api, el, extLink, pill, flash, busy, usd, inr, renderStatus } = App;
-let data = null;
+// Settings: Gmail, schedule and limits, targets, models and budget, resume, do-not-contact list.
+import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, usd, inr, fmtDate } from './app.js';
 
-function renderGmail() {
-  const g = data.gmail;
-  const box = document.getElementById('gmail');
+const chips = header('settings');
+const main = document.getElementById('main');
+let D = null;
+let H = null;
+
+const SECTIONS = [['gmail', 'Gmail'], ['schedule', 'Schedule and limits'], ['targets', 'Targets'], ['models', 'Models and budget'], ['resume', 'Resume'], ['suppression', 'Do not contact']];
+
+function section(id, title, intro, ...body) {
+  return el('section', { class: 'card card-body', id, 'aria-labelledby': `${id}-h` },
+    el('h2', { id: `${id}-h`, text: title }), intro ? el('p', { class: 'muted small', style: 'margin:4px 0 16px', text: intro }) : null, ...body);
+}
+
+function field(label, input, { help, id } = {}) {
+  const err = el('div', { class: 'field-error', id: `${id}-err`, 'aria-live': 'polite' });
+  input.id = id; input.name = id; input.setAttribute('aria-describedby', `${id}-err`);
+  return el('div', { class: 'field' }, el('label', { for: id }, label, help ? el('span', { class: 'help', text: help }) : null), input, err);
+}
+
+// Save one group of settings; a server validation error is shown next to the right field.
+async function saveGroup(btn, patch, form, okMsg = 'Saved') {
+  for (const e of form.querySelectorAll('.field-error')) e.textContent = '';
+  for (const i of form.querySelectorAll('[aria-invalid]')) i.removeAttribute('aria-invalid');
+  await withBusy(btn, 'Saving', async () => {
+    try {
+      const out = await api('PUT', '/api/settings', patch);
+      D.settings = out.settings;
+      toast(okMsg);
+    } catch (err) {
+      const guess = { daily: 'dailyLimit', follow: 'followupDays', schedule: 'scheduleTime', budget: patch.monthlyBudgetUsd != null ? 'monthlyBudgetUsd' : 'dailyBudgetUsd' };
+      const key = Object.entries(guess).find(([w]) => err.message.toLowerCase().includes(w))?.[1];
+      const input = key && form.querySelector(`#${key}`);
+      if (input) { input.setAttribute('aria-invalid', 'true'); form.querySelector(`#${key}-err`).textContent = err.message; input.focus(); } else toast(err.message, { tone: 'bad' });
+    }
+  });
+}
+
+function gmailSection() {
+  const g = D.gmail;
   const parts = [];
-  if (data.mode === 'mock') {
-    parts.push(el('p', {}, pill('Mock Gmail', 'warn'), ' Drafts go to a fake mailbox in the database. Add your keys and set MOCK_MODE=0 to use real Gmail.'));
+  if (D.mode === 'mock') {
+    parts.push(el('div', { class: 'banner info' }, icon('info'), el('div', { class: 'grow' }, el('div', { class: 't', text: 'Demo mailbox' }),
+      el('div', { text: 'In demo mode drafts go to a pretend mailbox inside the app. Add the API key and Google OAuth client to .env to use your real Gmail (docs/GMAIL_SETUP.md).' }))));
   } else if (g.connected) {
-    parts.push(el('p', {}, pill(`Connected: ${g.email}`, 'ok'), ' Scopes: gmail.compose (create drafts) and gmail.readonly (see sent mail and replies). This app never sends email.'));
-    parts.push(el('button', { class: 'danger', text: 'Disconnect Gmail', onclick: (e) => busy(e.target, async () => { await api('POST', '/api/gmail/disconnect'); flash('Disconnected.'); await load(); }) }));
-  } else if (!data.gmailConfigured) {
-    parts.push(el('p', {}, pill('Not set up', 'warn'), ' Set GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and TOKEN_ENC_KEY in .env, then restart. Step-by-step guide: docs/GMAIL_SETUP.md.'));
+    const left = g.testingExpiresAt ? Math.ceil((new Date(g.testingExpiresAt) - Date.now()) / 86400_000) : null;
+    parts.push(el('dl', { class: 'kv' },
+      el('dt', { text: 'Status' }), el('dd', {}, el('span', { class: 'pill tone-good' }, el('span', { class: 'dot good' }), 'Connected')),
+      el('dt', { text: 'Account' }), el('dd', { text: g.email || '' }),
+      el('dt', { text: 'Connected' }), el('dd', { text: fmtDate(g.connectedAt) }),
+      g.testingExpiresAt ? [el('dt', { text: 'Expires' }), el('dd', {}, `${fmtDate(g.testingExpiresAt)} `, el('span', { class: left <= 1 ? 'pill tone-bad' : 'pill tone-warn', text: left > 0 ? `in ${left} day${left === 1 ? '' : 's'}` : 'expired' }),
+        el('div', { class: 'small muted', text: 'While your Google consent screen is in Testing, Google ends the sign-in after 7 days. Press Reconnect then.' }))] : null,
+      el('dt', { text: 'Permissions' }), el('dd', { class: 'small', text: 'Create drafts and read mail status only. The app cannot send.' })),
+    el('div', { class: 'save-row' },
+      el('a', { class: 'btn', href: '/oauth/google/start' }, icon('refresh'), 'Reconnect'),
+      el('button', { type: 'button', class: 'danger', onclick: disconnect }, icon('power'), 'Disconnect')));
   } else {
-    parts.push(el('p', {}, pill('Not connected', 'warn'), ` Sign in with ${data.fromEmail}. Until then, "Create Gmail draft" downloads a .eml file.`));
-    parts.push(el('a', { href: '/oauth/google/start' }, el('button', { class: 'primary', text: 'Connect Gmail' })));
+    parts.push(el('p', { text: 'Not connected. Until you connect, "Create Gmail draft" downloads a .eml file instead.' }),
+      D.gmailConfigured
+        ? el('a', { class: 'btn primary', href: '/oauth/google/start' }, icon('mail'), 'Connect Gmail')
+        : el('div', { class: 'banner warn' }, icon('alert'), el('div', { class: 'grow' }, el('div', { class: 't', text: 'Google OAuth client not set' }),
+          el('div', { text: 'Set GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and TOKEN_ENC_KEY in .env, restart the app, then come back here. Steps are in docs/GMAIL_SETUP.md.' }))));
   }
-  parts.push(el('p', { class: 'muted', text: `Resume attached to every draft: ${data.resumePdfPath}` }));
-  box.replaceChildren(...parts);
+  return section('gmail', 'Gmail', 'Emails become drafts in your Gmail with your resume attached. You read each one and press Send yourself.', parts);
 }
 
-function fillForm() {
-  const s = data.settings;
-  const f = document.getElementById('settingsForm');
-  f.dailyLimit.value = s.dailyLimit;
-  f.scheduleTime.value = s.scheduleTime;
-  f.followupDays.value = s.followupDays;
-  f.targetRoles.value = s.targetRoles.join('\n');
-  f.locations.value = s.locations.join('\n');
-  for (const k of ['discover', 'research', 'writer', 'checker']) f[`m_${k}`].value = s.models[k];
-  document.getElementById('presets').replaceChildren(
-    el('span', { class: 'muted', text: 'Presets:' }),
-    ...Object.entries(data.presets).map(([name, models]) => el('button', {
-      type: 'button',
-      text: name === 'all-haiku' ? 'All Haiku 5.5 (default, cheapest)' : 'Sonnet 5.5 for writing + checking',
-      onclick: () => { for (const k of Object.keys(models)) f[`m_${k}`].value = models[k]; flash('Preset filled in. Press Save to keep it.'); },
-    })),
-  );
-  const h = data.prices['claude-haiku-5-5'];
-  const so = data.prices['claude-sonnet-5-5'];
-  document.getElementById('priceNote').textContent = `Prices per million tokens: Haiku 5.5 $${h.input} in / $${h.output} out (prompts under 100k tokens); Sonnet 5.5 $${so.input} / $${so.output}. Web search $${(data.webSearchUsd * 1000).toFixed(0)} per 1,000; up to ${data.limits.maxSearchesPerCompany} searches per company. Web fetch has no per-call fee.`;
+async function disconnect() {
+  const ok = await confirmDialog({ title: 'Disconnect Gmail?', body: 'The saved sign-in is deleted. Drafts already in Gmail stay there. Sent and reply tracking stops until you reconnect.', confirm: 'Disconnect', danger: true });
+  if (!ok) return;
+  await act(null, 'Disconnecting', () => api('POST', '/api/gmail/disconnect'), { ok: 'Gmail disconnected' });
+  await load();
 }
 
-async function renderCosts() {
-  const c = await api('GET', '/api/costs');
-  document.getElementById('costs').replaceChildren(
-    el('p', { class: 'muted', text: `Numbers are ${c.mode}. Total ${usd(c.total_usd)} (${inr(c.total_usd, c.usd_to_inr)}); average ${usd(c.avg_per_company_usd)} (${inr(c.avg_per_company_usd, c.usd_to_inr)}) per company. INR at ${c.usd_to_inr}/USD.` }),
-    el('table', { class: 'cost' },
-      el('thead', {}, el('tr', {}, ...['Day', 'USD', 'INR', 'Searches', 'Input tokens', 'Output tokens'].map((t) => el('th', { text: t })))),
-      el('tbody', {}, c.days.map((d) => el('tr', {},
-        el('td', { text: d.day }), el('td', { text: usd(d.usd) }), el('td', { text: inr(d.usd, c.usd_to_inr) }),
-        el('td', { text: d.searches }), el('td', { text: d.input_tokens.toLocaleString('en-IN') }), el('td', { text: d.output_tokens.toLocaleString('en-IN') }))))),
-  );
+function scheduleSection() {
+  const s = D.settings;
+  const form = el('form', { novalidate: true });
+  const time = el('input', { type: 'time', value: s.scheduleTime, required: true });
+  const limit = el('input', { type: 'number', min: 0, max: 50, step: 1, value: s.dailyLimit, inputmode: 'numeric' });
+  const fu = el('input', { type: 'number', min: 2, max: 30, step: 1, value: s.followupDays, inputmode: 'numeric' });
+  form.append(el('div', { class: 'form-grid' },
+    field('Daily run time', time, { id: 'scheduleTime', help: `${H?.run?.tz || 'Asia/Kolkata'} time. The worker must be running.` }),
+    field('Companies per day', limit, { id: 'dailyLimit', help: 'Researched and written each run (0-50)' }),
+    field('Follow up after (days)', fu, { id: 'followupDays', help: 'No reply after this many days: a follow-up draft is prepared' })),
+    el('div', { class: 'save-row' }, el('button', { type: 'submit', class: 'primary' }, 'Save')));
+  form.addEventListener('submit', (e) => { e.preventDefault(); saveGroup(form.querySelector('button[type=submit]'), { scheduleTime: time.value, dailyLimit: Number(limit.value), followupDays: Number(fu.value) }, form); });
+  const w = H?.worker;
+  return section('schedule', 'Schedule and limits', null,
+    w ? el('p', { class: 'small row', style: 'margin:4px 0 16px' }, w.alive ? el('span', { class: 'pill tone-good' }, el('span', { class: 'dot good' }), 'Worker running') : el('span', { class: 'pill tone-warn' }, icon('power'), 'Worker stopped'),
+      w.alive ? 'Scheduled runs will happen.' : 'Start it with: docker compose up -d worker') : null,
+    form);
 }
 
-async function renderSupp() {
-  const { items } = await api('GET', '/api/suppression');
-  document.getElementById('supp').replaceChildren(...items.map((s) => el('li', {},
-    el('b', { text: s.domain }), el('span', { class: 'muted', text: ` ${s.reason} ` }),
-    el('button', { class: 'link', text: 'Remove', onclick: (e) => busy(e.target, async () => { await api('DELETE', `/api/suppression/${encodeURIComponent(s.domain)}`); await renderSupp(); }) }))));
+function targetsSection() {
+  const s = D.settings;
+  const form = el('form', { novalidate: true });
+  const roles = el('textarea', { rows: 6 }); roles.value = s.targetRoles.join('\n');
+  const locs = el('textarea', { rows: 6 }); locs.value = s.locations.join('\n');
+  form.append(el('div', { class: 'form-grid' },
+    field('Target roles', roles, { id: 'targetRoles', help: 'One per line' }),
+    field('Locations', locs, { id: 'locations', help: 'One per line' })),
+    el('div', { class: 'save-row' }, el('button', { type: 'submit', class: 'primary' }, 'Save')));
+  form.addEventListener('submit', (e) => { e.preventDefault(); saveGroup(form.querySelector('button[type=submit]'), { targetRoles: roles.value, locations: locs.value }, form); });
+  return section('targets', 'Targets', 'Discovery looks for these roles in these places.', form);
+}
+
+function modelsSection() {
+  const s = D.settings;
+  const sp = H?.spend || {};
+  const form = el('form', { novalidate: true });
+  const models = Object.keys(D.prices);
+  const sel = (k) => el('select', {}, models.map((m) => el('option', { value: m, selected: s.models[k] === m || null, text: `${m} ($${D.prices[m].input}/$${D.prices[m].output} per M tokens)` })));
+  const selects = Object.fromEntries(['discover', 'research', 'writer', 'checker'].map((k) => [k, sel(k)]));
+  const daily = el('input', { type: 'number', min: 0, max: 1000, step: 0.01, value: s.dailyBudgetUsd });
+  const monthly = el('input', { type: 'number', min: 0, max: 1000, step: 0.01, value: s.monthlyBudgetUsd });
+  const meter = (v, max) => {
+    const pct = max > 0 ? Math.min(100, (v / max) * 100) : 0;
+    return el('div', { class: `meter${pct >= 100 ? ' bad' : pct >= 80 ? ' warn' : ''}` }, el('span', { style: `width:${pct.toFixed(1)}%` }));
+  };
+  const presetRow = el('div', { class: 'row', style: 'margin-bottom:16px' }, el('span', { class: 'small muted', text: 'Presets:' }),
+    Object.keys(D.presets).map((p) => el('button', { type: 'button', class: 'small', onclick: (e) => {
+      for (const [k, v] of Object.entries(D.presets[p])) selects[k].value = v;
+      toast(`Preset "${p}" filled in. Press Save to keep it.`, { tone: 'info' });
+      e.currentTarget.blur();
+    } }, p === 'all-haiku' ? 'All Haiku (cheapest)' : p === 'sonnet-writing' ? 'Sonnet for writing' : p)));
+  form.append(
+    el('div', { class: 'grid cols-2', style: 'margin-bottom:16px' },
+      el('div', { class: 'stat card' }, el('div', { class: 'label' }, icon('wallet'), 'Today'),
+        el('div', { class: 'value' }, usd(sp.todayUsd), el('span', { class: 'muted small', text: ` of ${usd(s.dailyBudgetUsd)}` })), meter(sp.todayUsd || 0, s.dailyBudgetUsd)),
+      el('div', { class: 'stat card' }, el('div', { class: 'label' }, icon('calendar'), 'This month'),
+        el('div', { class: 'value' }, usd(sp.monthUsd), el('span', { class: 'muted small', text: ` of ${usd(s.monthlyBudgetUsd)}` })), meter(sp.monthUsd || 0, s.monthlyBudgetUsd),
+        el('div', { class: 'hint', text: `About ${usd(sp.avgPerCompanyUsd)} (${inr(sp.avgPerCompanyUsd, D.usdToInr)}) per company so far${H?.key?.mock ? ', simulated' : ''}` }))),
+    el('div', { class: 'form-grid' },
+      field('Daily budget (USD)', daily, { id: 'dailyBudgetUsd', help: 'Shown on Today; turns red when passed' }),
+      field('Monthly budget (USD)', monthly, { id: 'monthlyBudgetUsd', help: 'Your prepaid credit, for example' })),
+    el('h3', { text: 'Models per stage', style: 'margin-top:8px' }), presetRow,
+    el('div', { class: 'form-grid' },
+      field('Discover', selects.discover, { id: 'm-discover' }), field('Research', selects.research, { id: 'm-research' }),
+      field('Write email', selects.writer, { id: 'm-writer' }), field('Fact check', selects.checker, { id: 'm-checker' })),
+    el('p', { class: 'small muted', text: `Web search costs $${(D.webSearchUsd * 1000).toFixed(0)} per 1,000 searches. Caps per company: ${D.limits.maxSearchesPerCompany} searches, ${D.limits.maxFetchesPerCompany} page fetches.` }),
+    el('div', { class: 'save-row' }, el('button', { type: 'submit', class: 'primary' }, 'Save')));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    saveGroup(form.querySelector('button[type=submit]'), {
+      dailyBudgetUsd: Number(daily.value), monthlyBudgetUsd: Number(monthly.value),
+      models: Object.fromEntries(Object.entries(selects).map(([k, v]) => [k, v.value])),
+    }, form);
+  });
+  return section('models', 'Models and budget', null, form);
+}
+
+function resumeSection() {
+  const s = D.settings;
+  const input = el('input', { type: 'checkbox', role: 'switch', checked: s.tailorResume || null, id: 'tailorResume' });
+  input.addEventListener('change', async () => {
+    input.disabled = true;
+    try {
+      const out = await api('PUT', '/api/settings', { tailorResume: input.checked });
+      D.settings = out.settings;
+      toast(input.checked ? 'Each email will attach a resume tailored to the job' : 'Every email will attach your base resume');
+    } catch (err) { input.checked = !input.checked; toast(err.message, { tone: 'bad' }); }
+    input.disabled = false;
+  });
+  return section('resume', 'Resume', null,
+    el('dl', { class: 'kv' }, el('dt', { text: 'Base resume' }), el('dd', { class: 'small', text: D.resumePdfPath || 'not set' })),
+    el('div', { class: 'field', style: 'margin-top:16px' }, el('label', { class: 'switch' }, input, 'Tailor resume per job')),
+    el('p', { class: 'small muted', text: 'Tailoring only reorders your skills, picks the 3-4 most relevant projects and moves the most relevant bullet to the top of each job. It never adds a skill, number, employer or project: the result is checked word by word against your base resume before the PDF is made. You can switch any single company back to the base resume on its page.' }));
+}
+
+async function suppressionSection() {
+  const list = el('div', {}, skeleton('line', 2));
+  const input = el('input', { type: 'text', placeholder: 'company.com', 'aria-label': 'Domain to block', style: 'flex:1;max-width:360px' });
+  const err = el('div', { class: 'field-error', 'aria-live': 'polite' });
+  const form = el('form', { class: 'row', novalidate: true }, input, el('button', { type: 'submit' }, icon('ban'), 'Add'));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault(); err.textContent = '';
+    if (!input.value.trim()) { err.textContent = 'Enter a domain'; return; }
+    await withBusy(form.querySelector('button'), 'Adding', async () => {
+      try { await api('POST', '/api/suppression', { domain: input.value.trim() }); input.value = ''; toast('Added to do-not-contact'); await fill(); } catch (ex) { err.textContent = ex.message; }
+    });
+  });
+  async function fill() {
+    const { items } = await api('GET', '/api/suppression');
+    list.replaceChildren(items.length ? el('table', { class: 'simple' }, el('tbody', {}, items.map((s) => el('tr', {},
+      el('td', {}, el('b', { text: s.domain })), el('td', { class: 'muted small', text: s.reason || '' }), el('td', { class: 'small muted', text: fmtDate(s.created_at) }),
+      el('td', {}, el('button', { type: 'button', class: 'small ghost', onclick: async (e) => {
+        if (!(await confirmDialog({ title: `Remove ${s.domain}?`, body: 'Drafts to this domain will be allowed again.', confirm: 'Remove', danger: true }))) return;
+        await act(e.currentTarget, 'Removing', () => api('DELETE', `/api/suppression/${encodeURIComponent(s.domain)}`), { ok: `${s.domain} removed` });
+        fill();
+      } }, 'Remove'))))))
+      : el('p', { class: 'muted small', text: 'Empty. Domains land here automatically when a reply says "not interested", "unsubscribe" and similar.' }));
+  }
+  fill().catch((e2) => list.replaceChildren(el('p', { class: 'muted', text: e2.message })));
+  return section('suppression', 'Do not contact', 'Nothing is ever drafted to these domains.', form, err, list);
+}
+
+async function render() {
+  const nav = el('nav', { class: 'settings-nav', 'aria-label': 'Settings sections' }, SECTIONS.map(([id, t]) => el('a', { href: `#${id}`, text: t })));
+  main.replaceChildren(
+    el('div', { class: 'page-head' }, el('div', {}, el('h1', { text: 'Settings' }))),
+    el('div', { class: 'settings-layout' }, nav,
+      el('div', {}, gmailSection(), scheduleSection(), targetsSection(), modelsSection(), resumeSection(), await suppressionSection())));
+  main.setAttribute('aria-busy', 'false');
+  if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
 }
 
 async function load() {
-  data = await api('GET', '/api/settings');
-  renderStatus(data.mode, data.gmail);
-  renderGmail();
-  fillForm();
-  await renderCosts();
-  await renderSupp();
+  try {
+    [D, H] = await Promise.all([api('GET', '/api/settings'), api('GET', '/api/home').catch(() => null)]);
+    modeChips(chips, D);
+    await render();
+    const q = new URLSearchParams(location.search);
+    if (q.get('gmail') === 'connected') toast(`Gmail connected${D.gmail.email ? `: ${D.gmail.email}` : ''}`);
+    if (q.get('gmail') === 'mock') toast('Demo mode uses a pretend mailbox, so there is nothing to connect.', { tone: 'info' });
+    if (q.has('gmail')) history.replaceState(null, '', `/settings${location.hash}`);
+  } catch (err) {
+    main.replaceChildren(el('div', { class: 'card' }, emptyState({ iconName: 'alert', title: 'Could not load settings', text: err.message })));
+  }
 }
 
-document.getElementById('settingsForm').addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  const f = ev.target;
-  await busy(f.querySelector('button[type=submit]'), async () => {
-    await api('PUT', '/api/settings', {
-      dailyLimit: Number(f.dailyLimit.value), scheduleTime: f.scheduleTime.value, followupDays: Number(f.followupDays.value),
-      targetRoles: f.targetRoles.value, locations: f.locations.value,
-      models: { discover: f.m_discover.value, research: f.m_research.value, writer: f.m_writer.value, checker: f.m_checker.value },
-    });
-    flash('Settings saved. The worker uses them from its next run.');
-    await load();
-  });
-});
-document.getElementById('suppForm').addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  const f = ev.target;
-  await busy(f.querySelector('button'), async () => { await api('POST', '/api/suppression', { domain: f.domain.value, reason: f.reason.value || undefined }); f.reset(); await renderSupp(); });
-});
-
-const q = new URLSearchParams(location.search);
-if (q.get('gmail') === 'connected') setTimeout(() => flash('Gmail connected. New drafts will appear in your Gmail Drafts folder.'), 300);
-load().catch((e) => flash(e.message, true));
-void extLink;
+main.replaceChildren(el('div', { class: 'card card-body' }, skeleton('line', 6)));
+load();

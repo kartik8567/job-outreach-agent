@@ -99,6 +99,7 @@ export function createApp() {
   }));
 
   // ---- public: login page + static assets
+  app.get('/favicon.ico', (_req, res) => res.status(204).end());
   app.get('/login', (req, res) => (sessionOf(req) ? res.redirect('/') : res.sendFile(path.join(PUBLIC, 'login.html'))));
   app.post('/api/login', login);
   app.post('/api/logout', logout);

@@ -5,15 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in - Job Outreach</title>
 <link rel="stylesheet" href="/assets/app.css">
+<script type="module" src="/assets/login.js"></script>
 </head>
 <body class="login-page">
-<form id="login" class="card login-card">
-  <h1>Job Outreach</h1>
-  <p class="muted">Drafts only. Nothing is sent without you.</p>
-  <label>Password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+<form id="login" class="card login-card" novalidate>
+  <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L3 11l7 3 3 7z M21 3l-11 11"/></svg></span>Job Outreach</div>
+  <h1>Sign in</h1>
+  <p class="muted">Emails are saved as Gmail drafts. Nothing is sent without you.</p>
+  <label for="password">Password</label>
+  <input id="password" type="password" name="password" autocomplete="current-password" required autofocus aria-describedby="err">
+  <div id="err" class="field-error" role="alert"></div>
   <button type="submit" class="primary">Sign in</button>
-  <p id="err" class="error" role="alert"></p>
 </form>
-<script src="/assets/login.js"></script>
 </body>
 </html>

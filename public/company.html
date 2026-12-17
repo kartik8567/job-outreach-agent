@@ -3,50 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Company - Job Outreach</title>
+<title>Review - Job Outreach</title>
 <link rel="stylesheet" href="/assets/app.css">
+<script type="module" src="/assets/company.js"></script>
 </head>
 <body>
-<header class="topbar">
-  <a href="/" class="brand">Job Outreach</a>
-  <nav><a href="/">Pipeline</a><a href="/settings">Settings</a></nav>
-  <div class="status" id="status"></div>
-  <button id="logout" class="link">Sign out</button>
-</header>
-<main class="company">
-  <p><a href="/">&larr; Back to pipeline</a></p>
-  <div class="company-head">
-    <div>
-      <h1 id="name">Loading...</h1>
-      <p class="muted" id="meta"></p>
-    </div>
-    <div class="actions" id="headActions"></div>
-  </div>
-  <p id="flash" class="flash" role="status"></p>
-  <div class="two-col">
-    <div>
-      <section class="card"><h2>Job post</h2><div id="jobs"></div></section>
-      <section class="card"><h2>Research brief</h2><div id="brief"><p class="muted">Not researched yet.</p></div></section>
-      <section class="card"><h2>Contact</h2><div id="contact"></div>
-        <details><summary>Add a public contact you found yourself</summary>
-          <form id="contactForm" class="stack">
-            <label>Email <input name="email" type="email" required></label>
-            <label>Name (optional) <input name="name"></label>
-            <label>Public page where it is published <input name="source_url" type="url" required></label>
-            <button type="submit">Save contact</button>
-          </form>
-        </details>
-      </section>
-    </div>
-    <div>
-      <section class="card"><h2>Email</h2><div id="email"><p class="muted">No email yet.</p></div></section>
-      <section class="card"><h2>Checker</h2><div id="checker"><p class="muted">Nothing checked yet.</p></div></section>
-      <section class="card" id="followupBox" hidden><h2>Follow-up</h2><div id="followup"></div></section>
-      <section class="card"><h2>Activity</h2><ul id="events" class="events"></ul></section>
-    </div>
-  </div>
-</main>
-<script src="/assets/app.js"></script>
-<script src="/assets/company.js"></script>
+<main id="main" tabindex="-1" aria-busy="true"></main>
 </body>
 </html>
