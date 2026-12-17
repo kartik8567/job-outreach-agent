@@ -1,0 +1,104 @@
+// Shared data helpers: settings, activity events, usage, suppression, stage moves.
+import { query } from '../db/pool.js';
+import { config, MODEL_PRESETS } from '../config.js';
+import { normalizeDomain } from './domain.js';
+
+export async function logEvent(companyId, kind, detail = {}) {
+  await query('INSERT INTO events(company_id, kind, detail) VALUES ($1,$2,$3)', [companyId, kind, detail]);
+}
+
+export async function setStage(companyId, stage, extra = {}) {
+  await query(
+    `UPDATE companies SET stage=$2, last_error=$3, updated_at=now() WHERE id=$1`,
+    [companyId, stage, extra.error ?? null],
+  );
+  await logEvent(companyId, 'stage', { stage, ...extra });
+}
+
+export async function recordUsage(row) {
+  await query(
+    `INSERT INTO api_usage(company_id, stage, model, input_tokens, output_tokens, cache_read_tokens, web_searches, web_fetches)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [row.companyId ?? null, row.stage, row.model, row.input_tokens || 0, row.output_tokens || 0,
+      row.cache_read_input_tokens || 0, row.web_searches || 0, row.web_fetches || 0],
+  );
+}
+
+// ---- settings (DB overrides env defaults)
+export const SETTING_KEYS = ['dailyLimit', 'targetRoles', 'locations', 'models', 'scheduleTime', 'followupDays'];
+
+export async function getSettings() {
+  const { rows } = await query('SELECT key, value FROM settings');
+  const s = structuredClone(config.defaults);
+  for (const r of rows) {
+    if (r.key === 'models') s.models = { ...s.models, ...r.value };
+    else if (SETTING_KEYS.includes(r.key)) s[r.key] = r.value;
+  }
+  return s;
+}
+
+export async function saveSettings(patch) {
+  const clean = {};
+  if (patch.preset && MODEL_PRESETS[patch.preset]) clean.models = MODEL_PRESETS[patch.preset];
+  if (patch.models && typeof patch.models === 'object') {
+    clean.models = {};
+    for (const k of ['discover', 'research', 'writer', 'checker']) {
+      const v = String(patch.models[k] || '').trim();
+      if (/^claude-[a-z0-9-]+$/.test(v)) clean.models[k] = v;
+    }
+  }
+  if (patch.dailyLimit != null) {
+    const n = Number(patch.dailyLimit);
+    if (!Number.isInteger(n) || n < 0 || n > 50) throw new Error('Daily limit must be 0-50');
+    clean.dailyLimit = n;
+  }
+  if (patch.followupDays != null) {
+    const n = Number(patch.followupDays);
+    if (!Number.isInteger(n) || n < 2 || n > 30) throw new Error('Follow-up days must be 2-30');
+    clean.followupDays = n;
+  }
+  if (patch.scheduleTime != null) {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(patch.scheduleTime)) throw new Error('Schedule time must be HH:MM');
+    clean.scheduleTime = patch.scheduleTime;
+  }
+  for (const k of ['targetRoles', 'locations']) {
+    if (patch[k] != null) {
+      const arr = (Array.isArray(patch[k]) ? patch[k] : String(patch[k]).split(/\n|,/))
+        .map((x) => String(x).trim()).filter(Boolean).slice(0, 30);
+      if (!arr.length) throw new Error(`${k} cannot be empty`);
+      clean[k] = arr;
+    }
+  }
+  for (const [key, value] of Object.entries(clean)) {
+    await query(
+      `INSERT INTO settings(key, value) VALUES ($1,$2)
+       ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()`,
+      [key, JSON.stringify(value)],
+    );
+  }
+  return getSettings();
+}
+
+// ---- suppression
+export async function isSuppressed(domainOrEmail) {
+  const d = normalizeDomain(String(domainOrEmail).split('@').pop());
+  if (!d) return false;
+  const { rowCount } = await query('SELECT 1 FROM suppression WHERE domain=$1', [d]);
+  return rowCount > 0;
+}
+
+export async function suppress(domainOrEmail, reason) {
+  const d = normalizeDomain(String(domainOrEmail).split('@').pop());
+  if (!d) return null;
+  await query(
+    `INSERT INTO suppression(domain, reason) VALUES ($1,$2) ON CONFLICT (domain) DO NOTHING`,
+    [d, reason],
+  );
+  const { rows } = await query(
+    `UPDATE companies SET stage = CASE WHEN stage IN ('interview','rejected','replied') THEN stage ELSE 'suppressed' END,
+       updated_at=now() WHERE domain=$1 RETURNING id`,
+    [d],
+  );
+  for (const r of rows) await logEvent(r.id, 'suppressed', { domain: d, reason });
+  return d;
+}
