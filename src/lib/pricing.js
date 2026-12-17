@@ -10,12 +10,12 @@ export const WEB_SEARCH_USD = 10 / 1000;
 export const USD_TO_INR = Number(process.env.USD_TO_INR || 88);
 
 // Cost of recorded usage. Each api_usage row is one API call.
-export function costUsd({ model, input_tokens = 0, output_tokens = 0, cache_read_tokens = 0, web_searches = 0 }) {
+export function costUsd({ model, input_tokens = 0, output_tokens = 0, cache_read_tokens = 0, cache_write_tokens = 0, web_searches = 0 }) {
   const p = PRICES[model] || PRICES['claude-sonnet-5-5'];
-  const long = p.longThreshold && input_tokens + cache_read_tokens > p.longThreshold;
+  const long = p.longThreshold && input_tokens + cache_read_tokens + cache_write_tokens > p.longThreshold;
   const inRate = long ? p.longInput : p.input;
   const outRate = long ? p.longOutput : p.output;
-  return (input_tokens * inRate + cache_read_tokens * (p.cacheRead ?? inRate * 0.1) + output_tokens * outRate) / 1e6
+  return (input_tokens * inRate + cache_write_tokens * inRate * 1.25 + cache_read_tokens * (p.cacheRead ?? inRate * 0.1) + output_tokens * outRate) / 1e6
     + web_searches * WEB_SEARCH_USD;
 }
 

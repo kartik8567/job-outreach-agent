@@ -3,6 +3,7 @@ const { api, el, pill, flash, busy, fmtDate, usd, inr, renderStatus } = App;
 function card(c, costs) {
   const tags = [];
   if (c.stage === 'no_contact') tags.push(pill('No public contact', 'bad'));
+  if (c.stage === 'domain_unverified') tags.push(pill('Website unknown', 'bad'));
   if (c.needs_review && c.email_status === 'ready') tags.push(pill('Needs review', 'warn'));
   if (c.stage === 'interview') tags.push(pill('Interview', 'ok'));
   if (c.stage === 'rejected') tags.push(pill('Rejected', 'bad'));
@@ -37,7 +38,7 @@ async function load() {
     col.items.map((c) => card(c, data.costs)))));
   document.getElementById('skippedCount').textContent = data.skipped.length;
   document.getElementById('skipped').replaceChildren(...data.skipped.map((c) => el('li', {},
-    el('a', { href: `/company/${c.id}`, text: c.name }), ` ${c.domain} `, pill(c.stage, c.stage === 'suppressed' ? 'bad' : ''))));
+    el('a', { href: `/company/${c.id}`, text: c.name }), ` ${c.domain || '(website unknown)'} `, pill(c.stage, c.stage === 'suppressed' ? 'bad' : ''))));
   document.getElementById('jobs').replaceChildren(...data.jobs.map((j) => el('tr', {},
     el('td', { text: j.id }), el('td', { text: j.type }), el('td', { text: j.status }),
     el('td', { text: fmtDate(j.finished_at || j.created_at) }), el('td', { text: j.last_error || '' }))));

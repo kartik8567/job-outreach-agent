@@ -9,7 +9,8 @@ import { config } from '../config.js';
 import { providers } from '../providers/index.js';
 import { webSearchTool } from '../providers/llm/tools.js';
 import { normalizeDomain, isPlatformHost } from '../lib/domain.js';
-import { getSettings, isSuppressed, logEvent, recordUsage } from '../lib/store.js';
+import { getSettings, isSuppressed, logEvent, recordUsage, usedTools, withLock } from '../lib/store.js';
+import { resolveDomain, upsertUnverifiedCompany, repairDomains } from './domains.js';
 import { log } from '../lib/log.js';
 import { fetchBoard } from '../sources/ats.js';
 import { fetchHnPosts } from '../sources/hn.js';
@@ -52,10 +53,17 @@ export async function upsertJobPost(companyId, p) {
 }
 
 async function save(post, stats) {
-  const domain = normalizeDomain(post.domain || post.website);
-  if (!domain || isPlatformHost(domain)) { stats.skipped++; return; }
-  if (await isSuppressed(domain)) { stats.suppressed++; return; }
-  const c = await upsertCompany({ name: post.company, domain, website: post.website, source: post.source, careersUrl: post.careersUrl });
+  if (!post.company || !post.url) { stats.skipped++; return; }
+  const r = await resolveDomain({ name: post.company, website: post.domain || post.website, postUrl: post.url });
+  let c;
+  if (!r) {
+    // Found through an aggregator and the company's own site is unknown: park it, never research the board.
+    c = await upsertUnverifiedCompany({ name: post.company, source: post.source });
+    stats.domainUnverified++;
+  } else {
+    if (await isSuppressed(r.domain)) { stats.suppressed++; return; }
+    c = await upsertCompany({ name: post.company, domain: r.domain, website: r.website, source: post.source, careersUrl: post.careersUrl });
+  }
   if (c.created) stats.newCompanies++;
   if (await upsertJobPost(c.id, post)) stats.newPosts++;
 }
@@ -89,17 +97,22 @@ async function fromHn(http, settings, stats) {
 
 async function fromWebSearch(llm, settings, stats) {
   const model = settings.models.discover;
+  // Daily search budget for discovery, counted from recorded usage so retries and repeat runs cannot exceed it.
+  const cap = Number(process.env.DISCOVER_MAX_SEARCHES || process.env.MAX_DISCOVERY_SEARCHES || 3);
+  const used = await usedTools({ stage: 'discover', sinceToday: true, tz: config.tz });
+  const left = Math.max(0, cap - used.searches);
+  if (left === 0) { stats.webSearch = `skipped: ${used.searches}/${cap} discovery searches already used today`; return; }
   const prompt = `Target roles: ${settings.targetRoles.join(', ')}.\nTarget locations: ${settings.locations.join(', ')}.\nToday is ${new Date().toISOString().slice(0, 10)}. Find up to 10 matching open posts.`;
   try {
     const search = await llm.run('discover_search', {
       model, system: DISCOVER_SEARCH_SYSTEM, prompt, effort: 'low',
-      tools: [webSearchTool(Number(process.env.MAX_DISCOVERY_SEARCHES || 3))],
+      tools: [webSearchTool(left)], maxTokens: 3000, allowTruncated: true,
       input: { roles: settings.targetRoles, locations: settings.locations },
     });
     await recordUsage({ stage: 'discover', model, ...search.usage });
     const seen = new Set(search.sources.map((s) => s.url.replace(/\/$/, '')));
     const structured = await llm.run('discover_structure', {
-      model, system: DISCOVER_STRUCTURE_SYSTEM, prompt: `Notes:\n${search.text}`, schema: DISCOVER_SCHEMA, effort: 'low',
+      model, system: DISCOVER_STRUCTURE_SYSTEM, prompt: `Notes:\n${search.text}`, schema: DISCOVER_SCHEMA, effort: 'low', thinking: false, maxTokens: 4000,
       input: { notes: search.text },
     });
     await recordUsage({ stage: 'discover', model, ...structured.usage });
@@ -109,7 +122,6 @@ async function fromWebSearch(llm, settings, stats) {
       const m = matchJob({ title: j.title, location: j.location, description: j.why }, settings);
       if (!m.ok) continue;
       const website = j.website || (!isPlatformHost(j.url) ? new URL(j.url).origin : null);
-      if (!website) { stats.skipped++; continue; }
       await save({ company: j.company, website, title: j.title, location: j.location, url: j.url, source: 'web_search', reason: `${m.reason}; ${j.why}`, description: j.why }, stats);
     }
   } catch (err) {
@@ -118,14 +130,18 @@ async function fromWebSearch(llm, settings, stats) {
 }
 
 export async function discover({ sources = ['ats', 'hn', 'web'] } = {}) {
-  const { llm, http } = await providers();
-  const settings = await getSettings();
-  const stats = { newCompanies: 0, newPosts: 0, skipped: 0, suppressed: 0, unverified: 0, errors: [] };
-  if (sources.includes('ats')) await fromAts(http, settings, stats);
-  if (sources.includes('hn')) await fromHn(http, settings, stats);
-  if (sources.includes('web')) await fromWebSearch(llm, settings, stats);
-  log.info('discover done', stats);
-  return stats;
+  // One discovery at a time across the worker, the CLI and the dashboard.
+  return withLock('discover', async () => {
+    const { llm, http } = await providers();
+    const settings = await getSettings();
+    const stats = { newCompanies: 0, newPosts: 0, skipped: 0, suppressed: 0, unverified: 0, domainUnverified: 0, errors: [] };
+    stats.repaired = await repairDomains();
+    if (sources.includes('ats')) await fromAts(http, settings, stats);
+    if (sources.includes('hn')) await fromHn(http, settings, stats);
+    if (sources.includes('web')) await fromWebSearch(llm, settings, stats);
+    log.info('discover done', stats);
+    return stats;
+  }, { ttlSeconds: 1800, onBusy: () => ({ skipped: 'another discovery run is in progress' }) });
 }
 
 // Manual add from the dashboard.

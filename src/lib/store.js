@@ -1,4 +1,5 @@
 // Shared data helpers: settings, activity events, usage, suppression, stage moves.
+import { randomUUID } from 'node:crypto';
 import { query } from '../db/pool.js';
 import { config, MODEL_PRESETS } from '../config.js';
 import { normalizeDomain } from './domain.js';
@@ -17,11 +18,45 @@ export async function setStage(companyId, stage, extra = {}) {
 
 export async function recordUsage(row) {
   await query(
-    `INSERT INTO api_usage(company_id, stage, model, input_tokens, output_tokens, cache_read_tokens, web_searches, web_fetches)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    `INSERT INTO api_usage(company_id, stage, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, web_searches, web_fetches)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
     [row.companyId ?? null, row.stage, row.model, row.input_tokens || 0, row.output_tokens || 0,
-      row.cache_read_input_tokens || 0, row.web_searches || 0, row.web_fetches || 0],
+      row.cache_read_input_tokens || 0, row.cache_creation_input_tokens || 0, row.web_searches || 0, row.web_fetches || 0],
   );
+}
+
+// Web searches / fetches already paid for. Budgets are enforced across every call (retries and
+// repeated runs included), not per request.
+export async function usedTools({ companyId = null, stage, sinceToday = false, tz = 'Asia/Kolkata' }) {
+  const { rows: [r] } = await query(
+    `SELECT COALESCE(SUM(web_searches),0)::int AS searches, COALESCE(SUM(web_fetches),0)::int AS fetches
+     FROM api_usage WHERE stage = $1 AND ($2::bigint IS NULL OR company_id = $2)
+       AND ($3::boolean = false OR (created_at AT TIME ZONE $4)::date = (now() AT TIME ZONE $4)::date)`,
+    [stage, companyId, sinceToday, tz],
+  );
+  return r;
+}
+
+// Lock with expiry (a crashed holder cannot block forever). Each acquisition has its own owner token, so
+// it also keeps two callers in the same process apart.
+export async function tryLock(name, ttlSeconds = 1200) {
+  const owner = `${process.env.SERVICE_NAME || 'cli'}:${process.pid}:${randomUUID()}`;
+  const { rows } = await query(
+    `INSERT INTO run_locks(name, owner, locked_until) VALUES ($1, $2, now() + make_interval(secs => $3))
+     ON CONFLICT (name) DO UPDATE SET owner = EXCLUDED.owner, locked_until = EXCLUDED.locked_until
+       WHERE run_locks.locked_until < now()
+     RETURNING owner`,
+    [name, owner, ttlSeconds],
+  );
+  return rows.length ? owner : null;
+}
+export async function unlock(name, owner) {
+  await query('DELETE FROM run_locks WHERE name=$1 AND owner=$2', [name, owner]);
+}
+export async function withLock(name, fn, { ttlSeconds = 1200, onBusy = () => null } = {}) {
+  const owner = await tryLock(name, ttlSeconds);
+  if (!owner) return onBusy();
+  try { return await fn(); } finally { await unlock(name, owner); }
 }
 
 // ---- settings (DB overrides env defaults)

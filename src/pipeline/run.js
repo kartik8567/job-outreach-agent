@@ -1,7 +1,7 @@
 // Pipeline orchestration. Every stage reads its input from Postgres and writes its output back, so a run
 // can stop at any point and the next run picks up where it left off.
 import { query } from '../db/pool.js';
-import { getSettings, logEvent } from '../lib/store.js';
+import { getSettings, logEvent, withLock } from '../lib/store.js';
 import { log } from '../lib/log.js';
 import { discover } from './discover.js';
 import { researchCompany } from './research.js';
@@ -13,7 +13,12 @@ import { syncGmail, prepareFollowups } from './tracker.js';
 const MAX_ATTEMPTS = 3;
 
 // Moves one company forward until it is "email_ready" (or stops at no_contact / suppressed).
+// A per-company lock stops two processes (worker and CLI) from researching the same company at once.
 export async function processCompany(companyId) {
+  return withLock(`company:${companyId}`, () => advance(companyId), { ttlSeconds: 1200, onBusy: () => 'busy' });
+}
+
+async function advance(companyId) {
   for (let guard = 0; guard < 4; guard++) {
     const { rows: [c] } = await query('SELECT id, stage FROM companies WHERE id=$1', [companyId]);
     if (!c) return null;

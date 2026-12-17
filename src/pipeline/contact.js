@@ -3,7 +3,7 @@
 import { query } from '../db/pool.js';
 import { providers } from '../providers/index.js';
 import { emailsOf } from '../lib/html.js';
-import { emailDomain, normalizeDomain } from '../lib/domain.js';
+import { emailDomain, normalizeDomain, hostOf } from '../lib/domain.js';
 import { isSuppressed, setStage, logEvent } from '../lib/store.js';
 import { cleanUrl } from './research.js';
 
@@ -65,27 +65,46 @@ export async function findContact(companyId) {
   const people = brief.people || [];
 
   // Evidence: every address we saw literally written somewhere, with where we saw it.
-  const evidence = new Map(); // email -> { url, kind, onOwnSite }
-  const add = (email, url, kind, onOwnSite) => {
-    if (!evidence.has(email)) evidence.set(email, { url, kind, onOwnSite });
+  const evidence = new Map(); // email -> { url, kind, onOwnSite, verified }
+  const add = (email, url, kind, onOwnSite, verified = true) => {
+    const prev = evidence.get(email);
+    if (!prev || (!prev.verified && verified)) evidence.set(email, { url, kind, onOwnSite, verified });
   };
   for (const p of pages) for (const e of p.emails || []) add(e, p.url, kindOf(p.url, 'company_site'), true);
   for (const j of posts) for (const e of emailsOf(j.description || '')) add(e, j.url, 'job_post', normalizeDomain(j.url) === company.domain);
   for (const s of rb?.sources || []) for (const e of s.emails || []) add(e, s.url, s.kind === 'fetch' ? 'web_page' : 'search', normalizeDomain(s.url) === company.domain);
 
-  // Contacts reported by research must be re-verified: we fetch the page ourselves and look for the literal address.
+  // Contacts reported by research: we re-read the cited page ourselves and look for the literal address.
+  // - Page read and the address is on it: verified.
+  // - Page read and the address is NOT on it: rejected (the model probably made it up).
+  // - Page we cannot read (LinkedIn is never fetched; robots.txt, errors): accepted only when the address is
+  //   on the company's own domain and the source URL really came back during research (validateBrief already
+  //   dropped unseen URLs). Marked "seen in search" and ranked below anything read on the company's own site.
   for (const c of brief.contacts || []) {
     const email = String(c.email || '').toLowerCase().trim();
-    if (!email || evidence.has(email)) continue;
-    try {
-      const res = await http.getPage(c.source_url);
-      if (res.status === 200 && emailsOf(res.body).includes(email)) {
-        add(email, cleanUrl(c.source_url), kindOf(c.source_url, 'public_post'), normalizeDomain(c.source_url) === company.domain);
-      } else {
-        await logEvent(companyId, 'contact_rejected', { email, source_url: c.source_url, why: 'address not found on the cited page' });
+    if (!email || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email) || evidence.get(email)?.verified) continue;
+    const ownDomain = emailDomain(email) === company.domain;
+    const fetchable = !/(^|\.)linkedin\.com$/i.test(hostOf(c.source_url) || '');
+    let found = false;
+    let readable = false;
+    let why = 'LinkedIn pages are not fetched';
+    if (fetchable) {
+      try {
+        const res = await http.getPage(c.source_url);
+        readable = res.status === 200 && !res.blocked;
+        found = readable && emailsOf(res.body).includes(email);
+        why = res.blocked ? 'page blocked by robots.txt' : readable ? 'address not found on the cited page' : `page returned ${res.status}`;
+      } catch (err) {
+        why = err.message;
       }
-    } catch (err) {
-      await logEvent(companyId, 'contact_rejected', { email, source_url: c.source_url, why: err.message });
+    }
+    if (found) {
+      add(email, cleanUrl(c.source_url), kindOf(c.source_url, 'public_post'), normalizeDomain(c.source_url) === company.domain);
+    } else if (!readable && ownDomain && c.source_url) {
+      add(email, cleanUrl(c.source_url), 'seen_in_search', false, false);
+      await logEvent(companyId, 'contact_unverified', { email, source_url: c.source_url, why: `${why}; accepted because it is on ${company.domain} and the source came back in research` });
+    } else {
+      await logEvent(companyId, 'contact_rejected', { email, source_url: c.source_url, why });
     }
   }
 
@@ -96,9 +115,10 @@ export async function findContact(companyId) {
     const person = personFor(email, people);
     const { score, role } = scoreEmail(email, { person });
     if (score < 0) continue;
-    candidates.push({ email, name: person?.name || null, role, score, source_url: ev.url, source_kind: ev.kind });
+    candidates.push({ email, name: person?.name || null, role, score, source_url: ev.url, source_kind: ev.kind, verified: ev.verified });
   }
-  candidates.sort((a, b) => b.score - a.score);
+  // Prefer addresses we read ourselves (company site first), then ones only seen in search results.
+  candidates.sort((a, b) => (b.verified - a.verified) || (b.score - a.score));
 
   for (const c of candidates) {
     await query(
@@ -109,7 +129,7 @@ export async function findContact(companyId) {
     );
   }
   // Only addresses that look like a route to hiring (or a general inbox) are good enough to write to.
-  const best = candidates.find((c) => c.score >= 40);
+  const best = candidates.find((c) => c.verified && c.score >= 90) || candidates.find((c) => c.score >= 40);
   await query('UPDATE contacts SET is_primary = (email = $2) WHERE company_id=$1', [companyId, best?.email || '']);
   if (!best) {
     await setStage(companyId, 'no_contact', { careers_url: company.careers_url, candidates: candidates.length });

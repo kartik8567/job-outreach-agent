@@ -10,6 +10,7 @@ import { normalizeDomain } from '../lib/domain.js';
 import { costUsd, USD_TO_INR, PRICES, WEB_SEARCH_USD } from '../lib/pricing.js';
 import { enqueue, recentJobs } from '../jobs/queue.js';
 import { addCompanyManually } from '../pipeline/discover.js';
+import { setCompanyDomain } from '../pipeline/domains.js';
 import { writeEmail, saveEditedEmail } from '../pipeline/writer.js';
 import { createGmailDraft, exportEml, GmailNotConnectedError } from '../pipeline/drafts.js';
 import { initAuth, login, logout, requireAuth, sessionOf } from './auth.js';
@@ -20,7 +21,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, '../../public');
 
 export const COLUMNS = [
-  { key: 'found', title: 'Found', stages: ['found'] },
+  { key: 'found', title: 'Found', stages: ['found', 'domain_unverified'] },
   { key: 'researched', title: 'Researched', stages: ['researched'] },
   { key: 'contact', title: 'Contact found', stages: ['contact_found', 'no_contact'] },
   { key: 'ready', title: 'Email ready', stages: ['email_ready'] },
@@ -42,7 +43,7 @@ async function costRows(where = '', params = []) {
   const { rows } = await query(
     `SELECT company_id, model, ((created_at AT TIME ZONE $1)::date)::text AS day,
        SUM(input_tokens)::bigint AS input_tokens, SUM(output_tokens)::bigint AS output_tokens,
-       SUM(cache_read_tokens)::bigint AS cache_read_tokens, SUM(web_searches)::bigint AS web_searches, SUM(web_fetches)::bigint AS web_fetches
+       SUM(cache_read_tokens)::bigint AS cache_read_tokens, SUM(cache_write_tokens)::bigint AS cache_write_tokens, SUM(web_searches)::bigint AS web_searches, SUM(web_fetches)::bigint AS web_fetches
      FROM api_usage ${where} GROUP BY 1,2,3`,
     [config.tz, ...params],
   );
@@ -180,6 +181,14 @@ export function createApp() {
   app.post('/api/companies/:id/regenerate', wrap(async (req, res) => {
     const email = await writeEmail(idParam(req), { force: true });
     res.json({ email });
+  }));
+
+  // Company found through a job aggregator: Kartik sets the company's own website, then it can be researched.
+  app.post('/api/companies/:id/website', wrap(async (req, res) => {
+    const id = idParam(req);
+    const website = String(req.body?.website || '').trim();
+    if (!website) throw Object.assign(new Error('Enter the company website'), { status: 400 });
+    res.json(await setCompanyDomain(id, { website, how: 'set by Kartik' }));
   }));
 
   app.post('/api/companies/:id/contact', wrap(async (req, res) => {

@@ -37,16 +37,17 @@ async function rawGet(url, { accept = 'text/html,application/json;q=0.9,*/*;q=0.
   const reader = res.body?.getReader();
   const chunks = [];
   let size = 0;
+  let truncated = false;
   if (reader) {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > maxBytes) { await reader.cancel(); break; }
+      if (size > maxBytes) { await reader.cancel(); truncated = true; break; }
       chunks.push(value);
     }
   }
-  return { status: res.status, url: res.url || url, contentType: res.headers.get('content-type') || '', body: Buffer.concat(chunks).toString('utf8') };
+  return { status: res.status, url: res.url || url, contentType: res.headers.get('content-type') || '', body: Buffer.concat(chunks).toString('utf8'), truncated };
 }
 
 async function robotsFor(u) {
@@ -70,14 +71,23 @@ export const realHttp = {
   // For pages on company sites: robots.txt checked first.
   async getPage(url) {
     const u = assertPublicUrl(url);
+    // LinkedIn is only ever used through search results; never fetched or scraped.
+    if (/(^|\.)linkedin\.com$/i.test(u.hostname)) return { status: 0, url, blocked: 'linkedin', body: '', contentType: '' };
     const rules = await robotsFor(u);
     if (!rules.isAllowed(u.pathname + u.search)) return { status: 0, url, blocked: 'robots.txt', body: '', contentType: '' };
     return rawGet(url);
   },
   // For documented public JSON APIs (ATS job boards, HN Algolia).
-  async getJson(url) {
-    const r = await rawGet(url, { accept: 'application/json' });
+  // Large boards (Paytm's Lever board is several MB with full descriptions) get a bigger cap and a longer
+  // timeout; a response that is still cut off fails cleanly for that one board instead of a JSON parse error.
+  async getJson(url, { maxBytes = 25_000_000, timeoutMs = 60_000 } = {}) {
+    const r = await rawGet(url, { accept: 'application/json', maxBytes, timeoutMs });
     if (r.status !== 200) throw new Error(`GET ${url} -> ${r.status}`);
-    return JSON.parse(r.body);
+    if (r.truncated) throw new Error(`GET ${url}: response larger than ${Math.round(maxBytes / 1e6)} MB, board skipped`);
+    try {
+      return JSON.parse(r.body);
+    } catch (err) {
+      throw new Error(`GET ${url}: invalid JSON (${err.message.slice(0, 80)})`);
+    }
   },
 };

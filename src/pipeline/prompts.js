@@ -12,11 +12,13 @@ Use web search to look for job posts published in the last 30 days for backend, 
 Node.js or Python developer roles that accept freshers or 0-2 years of experience, located in Delhi NCR (Gurugram, Noida, Delhi),
 Bengaluru, or remote within India. Prefer product companies and startups, and the company's own careers page or ATS page
 (Greenhouse, Lever, Ashby, Workable) over job aggregators. Skip senior roles, staffing agencies, and posts with no company named.
-Write plain notes: for every post give the company name, the company's own website, the job title, the location, the exact job post URL,
+Write plain notes (under 400 words): for every post give the company name, the hiring company's OWN website (never the job board,
+aggregator or ATS site the post is on; write "website unknown" if you did not see it), the job title, the location, the exact job post URL,
 and one line on why it fits. Only list posts you actually saw in search results.`;
 
 export const DISCOVER_STRUCTURE_SYSTEM = `You convert research notes about job posts into JSON. Copy facts exactly from the notes.
-Never add a company, URL or title that is not in the notes. If the company website is unknown, use null.`;
+Never add a company, URL or title that is not in the notes. "website" is the hiring company's own site only: if the notes
+give a job board, aggregator or ATS site (weekday.works, naukri, cutshort, instahyre, lever.co, greenhouse.io ...) or no site, use null.`;
 
 export const DISCOVER_SCHEMA = obj({
   jobs: arr(obj({
@@ -35,7 +37,7 @@ Rules:
 - Do not log in anywhere and do not try to open LinkedIn pages directly; use what search results show.
 - Every fact you write must end with the exact URL it came from, in the form (source: URL). Facts without a URL will be thrown away.
 - Never guess or construct an email address. Only report an address you saw written on a page, with that page's URL.
-- Write short plain notes, newest items first, with dates where known.`;
+- Write short plain notes (at most about 400 words), newest items first, with dates where known.`;
 
 export const RESEARCH_STRUCTURE_SYSTEM = `You turn research notes about a company into a structured brief for a personalised job application email.
 Rules:
@@ -43,7 +45,8 @@ Rules:
 - "recent" holds things the company shipped, launched or announced, newest first, with the date as written in the source (or null).
 - "hooks" connect one specific company fact to one item from the candidate's resume (given as a list with ids). Pick 2 or 3 hooks
   where the connection is real and specific (same kind of system, same technology, same problem). Never invent resume content.
-- "contacts" lists only email addresses that the notes say were published on a page, with that page URL. Never construct one.`;
+- "contacts" lists only email addresses that the notes say were published on a page, with that page URL. Never construct one.
+- Keep it short: at most 4 recent items, 8 stack entries, 3 hooks, 5 contacts and 4 people. One sentence per fact.`;
 
 const fact = obj({ text: str, source_url: str });
 export const BRIEF_SCHEMA = obj({

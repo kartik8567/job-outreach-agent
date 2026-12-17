@@ -33,10 +33,13 @@ export function createAnthropicLlm({ apiKey = config.anthropicApiKey } = {}) {
     name: 'anthropic',
     /**
      * run(task, opts) -> { text, json, sources: [{url,title,kind,text?}], usage }
-     * opts: { model, system, prompt, schema?, tools?, effort?, maxTokens? }
+     * opts: { model, system, prompt, schema?, tools?, effort?, maxTokens?, thinking?, allowTruncated? }
+     * thinking:false turns thinking off where the model allows it (Haiku 5.5 at effort high or below);
+     * used for plain extraction calls so output tokens are not spent on reasoning.
+     * allowTruncated: return the text so far when max_tokens is hit (free-text notes), instead of failing.
      * The system prompt is stable per task and marked for prompt caching; volatile data goes in the user turn.
      */
-    async run(task, { model, system, prompt, schema, tools, effort, maxTokens = 16000 }) {
+    async run(task, { model, system, prompt, schema, tools, effort, maxTokens = 16000, thinking = true, allowTruncated = false }) {
       const output_config = {};
       if (schema) output_config.format = { type: 'json_schema', schema };
       if (effort) output_config.effort = effort;
@@ -45,11 +48,13 @@ export function createAnthropicLlm({ apiKey = config.anthropicApiKey } = {}) {
         max_tokens: maxTokens,
         system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
         ...(tools?.length ? { tools } : {}),
+        // Only Haiku 5.5 accepts disabled thinking (Sonnet/Opus 5.5 return 400 for it), and only without tools here.
+        ...(!thinking && /^claude-haiku-5-5/.test(model) && !tools?.length ? { thinking: { type: 'disabled' } } : {}),
         ...(Object.keys(output_config).length ? { output_config } : {}),
       };
       const messages = [{ role: 'user', content: prompt }];
       const sources = new Map();
-      const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, web_searches: 0, web_fetches: 0 };
+      const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, web_searches: 0, web_fetches: 0 };
       const useFallback = FALLBACK_MODELS.has(model);
       let response;
       let container;
@@ -71,6 +76,7 @@ export function createAnthropicLlm({ apiKey = config.anthropicApiKey } = {}) {
         usage.input_tokens += u.input_tokens || 0;
         usage.output_tokens += u.output_tokens || 0;
         usage.cache_read_input_tokens += u.cache_read_input_tokens || 0;
+        usage.cache_creation_input_tokens += u.cache_creation_input_tokens || 0;
         usage.web_searches += u.server_tool_use?.web_search_requests || 0;
         usage.web_fetches += u.server_tool_use?.web_fetch_requests || 0;
         collectSources(response.content, sources);
@@ -84,7 +90,7 @@ export function createAnthropicLlm({ apiKey = config.anthropicApiKey } = {}) {
         throw new LlmRefusalError(`Model declined the ${task} request (${response.stop_details?.category ?? 'no category'})`);
       }
       if (response.stop_reason === 'pause_turn') throw new Error(`${task}: turn still paused after 6 resumes`);
-      if (response.stop_reason === 'max_tokens') throw new Error(`${task}: output hit max_tokens`);
+      if (response.stop_reason === 'max_tokens' && !allowTruncated) throw new Error(`${task}: output hit max_tokens`);
 
       const text = response.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
       let json = null;

@@ -7,7 +7,7 @@ import { providers } from '../providers/index.js';
 import { webSearchTool, webFetchTool } from '../providers/llm/tools.js';
 import { htmlToText, titleOf, linksOf, emailsOf } from '../lib/html.js';
 import { normalizeDomain, hostOf } from '../lib/domain.js';
-import { getSettings, setStage, recordUsage, logEvent } from '../lib/store.js';
+import { getSettings, setStage, recordUsage, logEvent, usedTools } from '../lib/store.js';
 import { loadProfile, profileItems } from '../lib/profile.js';
 import { RESEARCH_NOTES_SYSTEM, RESEARCH_STRUCTURE_SYSTEM, BRIEF_SCHEMA } from './prompts.js';
 
@@ -113,14 +113,37 @@ export function validateBrief(raw, allowedUrls, items) {
   return { brief, dropped };
 }
 
+// Keeps the brief short: the writer only needs a few of each.
+export const BRIEF_CAPS = { recent: 4, tech_stack: 8, hooks: 3, contacts: 5, people: 4 };
+export function capBrief(raw) {
+  const out = { ...raw };
+  for (const [k, n] of Object.entries(BRIEF_CAPS)) if (Array.isArray(out[k])) out[k] = out[k].slice(0, n);
+  return out;
+}
+
+async function reusableNotes(companyId) {
+  const { rows: [e] } = await query(
+    `SELECT detail FROM events WHERE company_id=$1 AND kind='research_notes' AND created_at > now() - interval '3 days'
+     AND NOT EXISTS (SELECT 1 FROM research_briefs b WHERE b.company_id=$1 AND b.updated_at > events.created_at)
+     ORDER BY id DESC LIMIT 1`, [companyId]);
+  if (!e?.detail?.text) return null;
+  return { text: e.detail.text, sources: e.detail.sources || [], usage: {} };
+}
+
 export async function researchCompany(companyId) {
   const { llm } = await providers();
   const settings = await getSettings();
   const model = settings.models.research;
   const { rows: [company] } = await query('SELECT * FROM companies WHERE id=$1', [companyId]);
   if (!company) throw new Error(`Company ${companyId} not found`);
+  if (!company.domain) throw new Error(`${company.name}: company website not verified yet; set it on the company page`);
   const { rows: jobPosts } = await query('SELECT url, title, location, description, match_reason FROM job_posts WHERE company_id=$1 ORDER BY created_at', [companyId]);
   const pages = await crawlSite(company, { limit: config.limits.maxFetchesPerCompany });
+  // Budgets cover every call ever made for this company (earlier attempts included). Our own crawler's
+  // page reads count against the fetch budget too.
+  const used = await usedTools({ companyId, stage: 'research' });
+  const searchesLeft = Math.max(0, config.limits.maxSearchesPerCompany - used.searches);
+  const fetchesLeft = Math.max(0, config.limits.maxFetchesPerCompany - pages.length - used.fetches);
   const items = profileItems(loadProfile());
 
   // Keep the request small (Haiku 5.5's price steps up above 100k prompt tokens).
@@ -133,22 +156,30 @@ export async function researchCompany(companyId) {
     ...jobPosts.map((j) => `- ${j.title} (${j.location}) ${j.url}\n  ${excerpt(j.description, Math.min(perPage, 2000))}`),
     '', 'Pages already read from their site (you may web_fetch these or links on them for more detail):',
     ...pages.map((p) => `- ${p.url} | ${p.title || ''}\n  ${excerpt(p.text, Math.min(perPage, 2500))}`),
-    '', `Search budget: ${config.limits.maxSearchesPerCompany} searches. Suggested searches: "${company.name} news 2026", "${company.name} LinkedIn", "${company.name} engineering blog OR github".`,
+    '', searchesLeft > 0
+      ? `Search budget: ${searchesLeft} searches, ${fetchesLeft} page fetches. Suggested searches: "${company.name} news 2026", "${company.name} LinkedIn", "${company.name} engineering blog OR github".`
+      : 'No searches left for this company: write the notes from the pages above.',
   ].join('\n');
 
-  const notes = await llm.run('research_notes', {
-    model, system: RESEARCH_NOTES_SYSTEM, prompt, effort: 'medium',
-    tools: [
-      webSearchTool(config.limits.maxSearchesPerCompany),
-      webFetchTool(config.limits.maxFetchesPerCompany, config.limits.webFetchMaxContentTokens),
-    ],
-    input: { company, pages, jobPosts },
-  });
-  await recordUsage({ companyId, stage: 'research', model, ...notes.usage });
+  // Notes from an earlier attempt that failed later (e.g. at the structuring step) are reused, so a retry
+  // never pays for the same searches twice.
+  let notes = await reusableNotes(companyId);
+  if (!notes) {
+    const tools = [
+      ...(searchesLeft > 0 ? [webSearchTool(searchesLeft)] : []),
+      ...(fetchesLeft > 0 ? [webFetchTool(fetchesLeft, config.limits.webFetchMaxContentTokens)] : []),
+    ];
+    notes = await llm.run('research_notes', {
+      model, system: RESEARCH_NOTES_SYSTEM, prompt, effort: 'low', maxTokens: 3000, allowTruncated: true, tools,
+      input: { company, pages, jobPosts },
+    });
+    await recordUsage({ companyId, stage: 'research', model, ...notes.usage });
+    await logEvent(companyId, 'research_notes', { text: notes.text, sources: notes.sources.map(({ url, title, kind, text }) => ({ url, title, kind, emails: text ? emailsOf(text) : [] })) });
+  }
 
   const itemList = items.map((i) => `${i.id}: ${i.where}: ${i.text}`).join('\n');
   const structured = await llm.run('research_structure', {
-    model, system: RESEARCH_STRUCTURE_SYSTEM, schema: BRIEF_SCHEMA, effort: 'low',
+    model, system: RESEARCH_STRUCTURE_SYSTEM, schema: BRIEF_SCHEMA, effort: 'low', thinking: false, maxTokens: 4000,
     prompt: `Company: ${company.name} (${company.domain})\n\nResearch notes:\n${notes.text}\n\nCandidate resume items:\n${itemList}`,
     input: { company, pages, jobPosts, profileItems: items, notes: notes.text },
   });
@@ -160,12 +191,12 @@ export async function researchCompany(companyId) {
     ...notes.sources.map((s) => cleanUrl(s.url)),
     cleanUrl(company.website),
   ]);
-  const { brief, dropped } = validateBrief(structured.json || {}, allowed, items);
+  const { brief, dropped } = validateBrief(capBrief(structured.json || {}), allowed, items);
   if (!brief.what_they_build && !brief.recent.length) throw new Error('Research found no sourced facts about this company');
 
   const sources = [
     ...pages.map((p) => ({ url: p.url, title: p.title, kind: 'site' })),
-    ...notes.sources.map((s) => ({ url: s.url, title: s.title, kind: s.kind, emails: s.text ? emailsOf(s.text) : [] })),
+    ...notes.sources.map((s) => ({ url: s.url, title: s.title, kind: s.kind, emails: s.emails || (s.text ? emailsOf(s.text) : []) })),
   ];
   await query(
     `INSERT INTO research_briefs(company_id, brief, sources, dropped, model, usage) VALUES ($1,$2,$3,$4,$5,$6)

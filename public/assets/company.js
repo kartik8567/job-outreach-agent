@@ -3,7 +3,7 @@ const companyId = Number(location.pathname.split('/').pop());
 let state = null;
 
 const STAGE_LABEL = {
-  found: 'Found', researched: 'Researched', contact_found: 'Contact found', no_contact: 'No public contact', email_ready: 'Email ready',
+  found: 'Found', domain_unverified: 'Website not verified', researched: 'Researched', contact_found: 'Contact found', no_contact: 'No public contact', email_ready: 'Email ready',
   drafted: 'Draft in Gmail', sent: 'Sent', replied: 'Replied', interview: 'Interview', rejected: 'Rejected', skipped: 'Skipped', suppressed: 'Suppressed',
 };
 
@@ -18,13 +18,23 @@ function renderHead() {
   document.getElementById('name').textContent = c.name;
   document.getElementById('meta').replaceChildren(
     pill(STAGE_LABEL[c.stage] || c.stage, ['no_contact', 'suppressed', 'rejected'].includes(c.stage) ? 'bad' : ''), ' ',
-    extLink(c.website, c.domain), ' ',
+    c.domain ? extLink(c.website, c.domain) : el('span', { class: 'muted', text: 'company website unknown' }), ' ',
     c.linkedin_url ? extLink(c.linkedin_url, 'LinkedIn') : null, ' ',
     c.github_url ? extLink(c.github_url, 'GitHub') : null, ' ',
     `Source: ${c.source}. Cost so far: ${usd(state.cost_usd)} (${inr(state.cost_usd, state.usd_to_inr)})`,
     c.last_error ? el('div', { class: 'error', text: `Last error: ${c.last_error}` }) : null,
   );
   const acts = [];
+  if (c.stage === 'domain_unverified') {
+    // Found through a job aggregator: research starts only once the company's own website is known.
+    const input = el('input', { type: 'url', placeholder: 'https://company.com (their own site, not a job board)', size: 40 });
+    acts.push(el('span', {}, input, ' ', el('button', { class: 'primary', text: 'Set website', onclick: async (e) => {
+      await busy(e.target, async () => {
+        const r = await api('POST', `/api/companies/${companyId}/website`, { website: input.value });
+        if (r.merged) location.href = `/company/${r.id}`; else { flash('Website set. Research can start now.'); await load(); }
+      });
+    } })));
+  }
   if (['found', 'researched', 'contact_found'].includes(c.stage)) acts.push(el('button', { class: 'primary', text: c.stage === 'found' ? 'Research now' : 'Continue pipeline', onclick: (e) => action(e.target, 'POST', `/api/companies/${companyId}/process`, null, 'Queued. Refresh in a few seconds.') }));
   if (['skipped'].includes(c.stage)) acts.push(el('button', { text: 'Un-skip', onclick: (e) => action(e.target, 'POST', `/api/companies/${companyId}/unskip`) }));
   else if (c.stage !== 'suppressed') acts.push(el('button', { text: 'Skip company', onclick: (e) => action(e.target, 'POST', `/api/companies/${companyId}/skip`) }));
@@ -68,7 +78,9 @@ function renderContact() {
   }
   box.replaceChildren(el('ul', { class: 'plain' }, state.contacts.map((k) => el('li', {},
     k.is_primary ? pill('Writing to', 'ok') : null, ' ', el('b', { text: k.email }), k.name ? ` (${k.name})` : '', ` ${k.role || ''} `,
-    el('div', { class: 's muted' }, `Found on ${k.source_kind.replace(/_/g, ' ')}: `, extLink(k.source_url))))));
+    el('div', { class: 's muted' }, k.source_kind === 'seen_in_search'
+      ? 'Seen in a public search result (not on their own site). Check it before sending: '
+      : `Found on ${k.source_kind.replace(/_/g, ' ')}: `, extLink(k.source_url))))));
 }
 
 function renderEmail() {
