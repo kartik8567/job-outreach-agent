@@ -82,6 +82,13 @@ services:
   worker:
     build: .
     command: ["node", "src/worker/index.js"]
+    healthcheck:
+      # The worker serves no HTTP; it touches a heartbeat file every 10 s.
+      test: ["CMD", "node", "-e", "const t=+require('fs').readFileSync('/tmp/outreach-worker-heartbeat','utf8');process.exit(Date.now()-t<60000?0:1)"]
+      interval: 15s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
     environment:
       <<: *app-env
       SERVICE_NAME: worker

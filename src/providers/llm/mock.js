@@ -102,10 +102,13 @@ export function createMockLlm() {
       const ask = `I would really like to join your engineering team for ${roleText}. Could we do a 15-minute call, or could you consider me for the opening? My resume is attached.`;
       let body = `Hi ${first || `${company.name} team`},\n\n${intro}\n\n${p2a}${p2b}${tie}\n\n${ask}\n\nThanks,`;
       if (wordCount(body) > 168 && b) body = body.replace(p2b, '');
-      const product = (recent?.text.match(/(?:launched|shipped|released|opened|announced) ([A-Z][\w-]*(?: [A-Z][\w-]*)*)/) || [])[1] || company.name;
+      const launched = recent?.text.match(/(?:launched|shipped|released|opened|announced|started) ([^,.]+?)(?: for | to | on |[,.]|$)/);
+      const product = launched && /^[A-Z]/.test(launched[1]) ? launched[1].split(' ').slice(0, 4).join(' ') : company.name;
+      const t = jobPost?.title || role || '';
+      const roleLabel = /python/i.test(t) ? 'Python developer' : /full.?stack/i.test(t) ? 'Full-stack developer' : /node/i.test(t) ? 'Backend developer (Node.js)' : /backend/i.test(t) ? 'Backend developer' : 'Software engineer';
       return {
         json: {
-          subject: `${jobPost ? 'Backend developer' : role} (Node.js) – Kartik, re: ${product}`.slice(0, 85),
+          subject: `${roleLabel} – Kartik, re: ${product}`.slice(0, 85),
           body,
           company_claims: [
             ...(recent ? [{ claim: recent.text, source_url: recent.source_url }] : []),
@@ -119,7 +122,7 @@ export function createMockLlm() {
       const first = input.contact?.name ? input.contact.name.split(' ')[0] : `${input.company.name} team`;
       return {
         json: {
-          body: `Hi ${first},\n\nI wrote last week about joining ${input.company.name} as a backend developer and wanted to follow up once in case it got buried. I would still love a 15-minute call, or to be considered for the role. If the timing is not right, no worries at all and thanks for reading.\n\nThanks,`,
+          body: `Hi ${first},\n\nI wrote last week about joining the engineering team at ${input.company.name} and wanted to follow up once in case it got buried. I would still love a 15-minute call, or to be considered for the role. If the timing is not right, no worries at all and thanks for reading.\n\nThanks,`,
         },
       };
     },

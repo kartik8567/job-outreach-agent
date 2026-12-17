@@ -36,9 +36,11 @@ const idParam = (req) => {
   return id;
 };
 
+const todayInTz = () => new Intl.DateTimeFormat('en-CA', { timeZone: config.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
 async function costRows(where = '', params = []) {
   const { rows } = await query(
-    `SELECT company_id, model, (created_at AT TIME ZONE $1)::date AS day,
+    `SELECT company_id, model, ((created_at AT TIME ZONE $1)::date)::text AS day,
        SUM(input_tokens)::bigint AS input_tokens, SUM(output_tokens)::bigint AS output_tokens,
        SUM(cache_read_tokens)::bigint AS cache_read_tokens, SUM(web_searches)::bigint AS web_searches, SUM(web_fetches)::bigint AS web_fetches
      FROM api_usage ${where} GROUP BY 1,2,3`,
@@ -54,7 +56,7 @@ export async function costSummary() {
   let total = 0;
   for (const r of rows) {
     total += r.usd;
-    const d = r.day.toISOString().slice(0, 10);
+    const d = r.day; // YYYY-MM-DD in config.tz
     const day = byDay.get(d) || { day: d, usd: 0, searches: 0, input_tokens: 0, output_tokens: 0 };
     day.usd += r.usd; day.searches += r.web_searches; day.input_tokens += r.input_tokens; day.output_tokens += r.output_tokens;
     byDay.set(d, day);
@@ -136,7 +138,7 @@ export function createApp() {
       settings: { dailyLimit: settings.dailyLimit, scheduleTime: settings.scheduleTime, models: settings.models },
       columns: COLUMNS.map((col) => ({ ...col, items: rows.filter((r) => col.stages.includes(r.stage)) })),
       skipped: rows.filter((r) => ['skipped', 'suppressed'].includes(r.stage)),
-      costs: { today: costs.days[0] || null, total_usd: costs.total_usd, avg_per_company_usd: costs.avg_per_company_usd, mode: costs.mode, usd_to_inr: costs.usd_to_inr, byCompany: costs.byCompany },
+      costs: { today: costs.days.find((d) => d.day === todayInTz()) || { day: todayInTz(), usd: 0, searches: 0, input_tokens: 0, output_tokens: 0 }, total_usd: costs.total_usd, avg_per_company_usd: costs.avg_per_company_usd, mode: costs.mode, usd_to_inr: costs.usd_to_inr, byCompany: costs.byCompany },
       jobs: await recentJobs(8),
     });
   }));

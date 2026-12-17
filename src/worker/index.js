@@ -1,6 +1,8 @@
 // Worker process: a scheduler that enqueues the daily run (default 09:00 Asia/Kolkata) and a loop that
 // executes queued jobs. Safe to run more than one copy: jobs are claimed with SKIP LOCKED and the daily
 // job has a per-day dedupe key.
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from '../config.js';
@@ -12,6 +14,7 @@ import { enqueue, claim, complete, fail } from '../jobs/queue.js';
 import { handlers } from '../jobs/handlers.js';
 
 process.env.SERVICE_NAME ||= 'worker';
+const HEARTBEAT = path.join(os.tmpdir(), 'outreach-worker-heartbeat');
 
 // Local date and time in the configured zone, e.g. { date: '2026-12-17', time: '09:00', hour: 9 }
 export function zonedNow(tz, now = new Date()) {
@@ -55,6 +58,10 @@ async function main() {
   const stop = () => { stopping = true; };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
+  // Heartbeat file for the container healthcheck (the worker serves no HTTP).
+  const beat = () => { try { fs.writeFileSync(HEARTBEAT, String(Date.now())); } catch {} };
+  beat();
+  const beatTimer = setInterval(beat, 10_000);
   let lastTick = 0;
   while (!stopping) {
     try {
@@ -66,6 +73,7 @@ async function main() {
       await new Promise((r) => setTimeout(r, 5000));
     }
   }
+  clearInterval(beatTimer);
   await pool.end();
   log.info('worker stopped');
 }

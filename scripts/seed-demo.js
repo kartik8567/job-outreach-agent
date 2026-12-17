@@ -9,6 +9,7 @@ import { processCompany } from '../src/pipeline/run.js';
 import { researchCompany } from '../src/pipeline/research.js';
 import { autoDraftReady } from '../src/pipeline/drafts.js';
 import { syncGmail, prepareFollowups } from '../src/pipeline/tracker.js';
+import { zonedNow } from '../src/worker/index.js';
 
 process.env.SERVICE_NAME ||= 'seed';
 
@@ -44,6 +45,11 @@ async function main() {
   }
   await syncGmail();
   await prepareFollowups();
+
+  // The seed counts as today's daily run, so the worker does not immediately push the demo companies
+  // further along and empty the earlier columns. Tomorrow's run happens as normal.
+  await query(`INSERT INTO jobs (type, status, dedupe_key, result, finished_at) VALUES ('daily_run', 'done', $1, '{"demo_seed":true}', now())
+     ON CONFLICT (dedupe_key) DO NOTHING`, [`daily:${zonedNow(config.tz).date}`]);
 
   const { rows } = await query('SELECT stage, count(*)::int AS n FROM companies GROUP BY stage ORDER BY stage');
   console.log(`Demo seeded (mock mode). Discovery: ${JSON.stringify({ new: stats.newCompanies, posts: stats.newPosts })}`);
