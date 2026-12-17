@@ -113,7 +113,30 @@ export function rel(d) {
 // ---------- status pill (same everywhere)
 export function statusPill(status, { large = false } = {}) {
   if (!status) return null;
-  return el('span', { class: `pill tone-${status.tone}${large ? ' lg' : ''}`, title: status.detail || '' }, icon(status.icon), status.label);
+  return el('span', { class: `pill tone-${status.tone} st-${status.key}${large ? ' lg' : ''}`, title: status.detail ? `${status.label}: ${status.detail}` : status.label },
+    icon(status.icon), el('span', { class: 'pl', text: status.label }));
+}
+
+// Budget / progress bar. The fill animates with transform (GPU), never width.
+export function meter(value, max, { title } = {}) {
+  const v = Number(value || 0);
+  const pct = max > 0 ? Math.min(100, (v / max) * 100) : 0;
+  return el('div', { class: `meter${pct >= 100 ? ' bad' : pct >= 80 ? ' warn' : ''}`, role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': max, 'aria-valuenow': v.toFixed(3), title: title || `${pct.toFixed(0)}%` },
+    el('span', { style: `--p:${(pct / 100).toFixed(4)}` }));
+}
+
+// The page-load reveal plays once, on the first real render; background refreshes swap content without motion.
+export function revealOnce(main) {
+  if (main.dataset.revealed) return;
+  main.dataset.revealed = '1';
+  main.classList.add('enter');
+  setTimeout(() => main.classList.remove('enter'), 900);
+}
+
+// Calls fn at most once per `ms` of quiet (used for live checks while typing).
+export function debounce(fn, ms = 120) {
+  let t;
+  return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
 
 // ---------- toasts (aria-live)
@@ -125,10 +148,17 @@ export function toast(message, { tone = 'good', action = null, timeout = 5000 } 
   }
   const t = el('div', { class: `toast ${tone}`, role: tone === 'bad' ? 'alert' : 'status' },
     icon(tone === 'bad' ? 'alert' : tone === 'info' ? 'info' : 'check'), el('div', { class: 'grow', text: message }));
-  if (action) t.append(el('button', { type: 'button', text: action.label, onclick: () => { t.remove(); action.run(); } }));
-  t.append(el('button', { type: 'button', 'aria-label': 'Dismiss', onclick: () => t.remove() }, icon('x')));
+  // Slides out, then leaves the DOM (the timer is a safety net for when animations are off).
+  const close = () => {
+    if (t.classList.contains('leaving')) return;
+    t.classList.add('leaving');
+    t.addEventListener('animationend', () => t.remove(), { once: true });
+    setTimeout(() => t.remove(), 400);
+  };
+  if (action) t.append(el('button', { type: 'button', text: action.label, onclick: () => { close(); action.run(); } }));
+  t.append(el('button', { type: 'button', 'aria-label': 'Dismiss', onclick: close }, icon('x')));
   toastBox.append(t);
-  if (timeout) setTimeout(() => t.remove(), tone === 'bad' ? timeout * 2 : timeout);
+  if (timeout) setTimeout(close, tone === 'bad' ? timeout * 2 : timeout);
   return t;
 }
 
@@ -263,7 +293,7 @@ export function modeChips(box, { mode, gmail }) {
   if (!box) return;
   box.replaceChildren(
     mode === 'mock' ? el('span', { class: 'pill tone-warn', title: 'No API key: everything is simulated, nothing real is called' }, icon('info'), 'Demo mode') : el('span', { class: 'pill tone-good', title: 'Real Claude API calls' }, el('span', { class: 'dot good' }), 'Live'),
-    gmail?.connected ? el('span', { class: 'pill tone-neutral', title: `Drafts go to ${gmail.email}` }, icon('mail'), gmail.email || 'Gmail') : el('a', { class: 'pill tone-warn', href: '/settings#gmail' }, icon('mail'), 'Gmail not connected'),
+    gmail?.connected ? el('span', { class: 'pill tone-neutral', title: `Drafts go to ${gmail.email}` }, icon('mail'), el('span', { class: 'pl', text: gmail.email || 'Gmail' })) : el('a', { class: 'pill tone-warn', href: '/settings#gmail' }, icon('mail'), 'Gmail not connected'),
   );
 }
 

@@ -41,6 +41,18 @@ const idParam = (req) => {
   return id;
 };
 
+// Maps a Gmail-connect error to a short code the Settings page explains in plain English.
+export function oauthFailureReason(message = '') {
+  const m = String(message);
+  if (/has not been used in project|is disabled|SERVICE_DISABLED|accessNotConfigured/i.test(m)) return 'api_disabled';
+  if (/state is missing or expired/i.test(m)) return 'expired';
+  if (/refresh token/i.test(m)) return 'no_refresh';
+  if (/Scope not granted/i.test(m)) return 'scopes';
+  if (/invalid_grant/i.test(m)) return 'expired';
+  if (/invalid_client|unauthorized_client|redirect_uri_mismatch/i.test(m)) return 'client';
+  return 'unknown';
+}
+
 const todayInTz = () => new Intl.DateTimeFormat('en-CA', { timeZone: config.tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
 async function costRows(where = '', params = []) {
@@ -111,11 +123,20 @@ export function createApp() {
   app.use('/assets', express.static(path.join(PUBLIC, 'assets'), { maxAge: 0, setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
 
   // ---- Gmail OAuth callback: protected by the one-time state + PKCE verifier (cookie may be on another host name)
+  // Any failure goes back to Settings with a short reason code; the technical detail stays in the server log.
   app.get('/oauth/google/callback', wrap(async (req, res) => {
-    if (req.query.error) return res.status(400).send(`Google sign-in was cancelled: ${String(req.query.error).replace(/[<>&]/g, '')}`);
-    const email = await finishAuth({ code: String(req.query.code || ''), state: String(req.query.state || '') });
-    log.info('gmail connected', { email });
-    res.redirect(`${config.publicBaseUrl}/settings?gmail=connected`);
+    const fail = (reason, detail) => {
+      log.warn('gmail connect failed', { reason, detail });
+      res.redirect(`${config.publicBaseUrl}/settings?gmail=error&reason=${reason}#gmail`);
+    };
+    if (req.query.error) return fail(String(req.query.error) === 'access_denied' ? 'denied' : 'cancelled', String(req.query.error));
+    try {
+      const email = await finishAuth({ code: String(req.query.code || ''), state: String(req.query.state || '') });
+      log.info('gmail connected', { email });
+      res.redirect(`${config.publicBaseUrl}/settings?gmail=connected`);
+    } catch (err) {
+      fail(oauthFailureReason(err.message), err.message);
+    }
   }));
 
   // ---- everything below needs a session

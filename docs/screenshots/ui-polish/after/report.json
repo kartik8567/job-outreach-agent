@@ -1,0 +1,165 @@
+{
+  "login @ 1920x1080": {
+    "readyMs": 607,
+    "issues": []
+  },
+  "today @ 1920x1080": {
+    "readyMs": 682,
+    "issues": []
+  },
+  "review-long @ 1920x1080": {
+    "readyMs": 899,
+    "issues": []
+  },
+  "review-drafted @ 1920x1080": {
+    "readyMs": 658,
+    "issues": []
+  },
+  "review-replied @ 1920x1080": {
+    "readyMs": 796,
+    "issues": []
+  },
+  "review-nocontact @ 1920x1080": {
+    "readyMs": 598,
+    "issues": []
+  },
+  "activity @ 1920x1080": {
+    "readyMs": 589,
+    "issues": []
+  },
+  "settings @ 1920x1080": {
+    "readyMs": 646,
+    "issues": []
+  },
+  "login @ 1536x730-125pct": {
+    "readyMs": 630,
+    "issues": []
+  },
+  "today @ 1536x730-125pct": {
+    "readyMs": 598,
+    "issues": []
+  },
+  "review-long @ 1536x730-125pct": {
+    "readyMs": 710,
+    "issues": []
+  },
+  "review-drafted @ 1536x730-125pct": {
+    "readyMs": 701,
+    "issues": []
+  },
+  "review-replied @ 1536x730-125pct": {
+    "readyMs": 708,
+    "issues": []
+  },
+  "review-nocontact @ 1536x730-125pct": {
+    "readyMs": 593,
+    "issues": []
+  },
+  "activity @ 1536x730-125pct": {
+    "readyMs": 608,
+    "issues": []
+  },
+  "settings @ 1536x730-125pct": {
+    "readyMs": 608,
+    "issues": []
+  },
+  "login @ 1366x768": {
+    "readyMs": 542,
+    "issues": []
+  },
+  "today @ 1366x768": {
+    "readyMs": 581,
+    "issues": []
+  },
+  "review-long @ 1366x768": {
+    "readyMs": 801,
+    "issues": []
+  },
+  "review-drafted @ 1366x768": {
+    "readyMs": 678,
+    "issues": []
+  },
+  "review-replied @ 1366x768": {
+    "readyMs": 665,
+    "issues": []
+  },
+  "review-nocontact @ 1366x768": {
+    "readyMs": 594,
+    "issues": []
+  },
+  "activity @ 1366x768": {
+    "readyMs": 592,
+    "issues": []
+  },
+  "settings @ 1366x768": {
+    "readyMs": 580,
+    "issues": []
+  },
+  "login @ 1024x768": {
+    "readyMs": 529,
+    "issues": []
+  },
+  "today @ 1024x768": {
+    "readyMs": 575,
+    "issues": []
+  },
+  "review-long @ 1024x768": {
+    "readyMs": 757,
+    "issues": []
+  },
+  "review-drafted @ 1024x768": {
+    "readyMs": 670,
+    "issues": []
+  },
+  "review-replied @ 1024x768": {
+    "readyMs": 664,
+    "issues": []
+  },
+  "review-nocontact @ 1024x768": {
+    "readyMs": 600,
+    "issues": []
+  },
+  "activity @ 1024x768": {
+    "readyMs": 569,
+    "issues": []
+  },
+  "settings @ 1024x768": {
+    "readyMs": 602,
+    "issues": []
+  },
+  "login @ 390x844": {
+    "readyMs": 533,
+    "issues": []
+  },
+  "today @ 390x844": {
+    "readyMs": 578,
+    "issues": []
+  },
+  "review-long @ 390x844": {
+    "readyMs": 642,
+    "issues": []
+  },
+  "review-drafted @ 390x844": {
+    "readyMs": 594,
+    "issues": []
+  },
+  "review-replied @ 390x844": {
+    "readyMs": 592,
+    "issues": []
+  },
+  "review-nocontact @ 390x844": {
+    "readyMs": 610,
+    "issues": []
+  },
+  "activity @ 390x844": {
+    "readyMs": 576,
+    "issues": [
+      "off-screen right: a right=562 \"Medwise Healthcare Technologies and Diag\"",
+      "off-screen right: a right=448 \"Kirana Cloud Retail Commerce Infrastruct\""
+    ]
+  },
+  "settings @ 390x844": {
+    "readyMs": 632,
+    "issues": []
+  }
+}

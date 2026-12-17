@@ -1,7 +1,7 @@
 // HTTP API: login, CSRF header, board, settings presets; job queue SKIP LOCKED; scheduler dedupe.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp } from '../src/server/app.js';
+import { createApp, oauthFailureReason } from '../src/server/app.js';
 import { enqueue, claim } from '../src/jobs/queue.js';
 import { scheduleTick, zonedNow } from '../src/worker/index.js';
 import { saveSettings } from '../src/lib/store.js';
@@ -109,4 +109,18 @@ test('scheduler enqueues the daily run once per day, only after the configured t
   await scheduleTick(late);
   await scheduleTick(late);
   assert.equal((await query(`SELECT count(*)::int AS n FROM jobs WHERE type='daily_run'`)).rows[0].n, 1);
+});
+
+test('a failed Gmail connect redirects to Settings with a reason, never a raw error page', async () => {
+  const denied = await call('GET', '/oauth/google/callback?error=access_denied');
+  assert.equal(denied.status, 302);
+  assert.match(denied.headers.get('location'), /\/settings\?gmail=error&reason=denied#gmail$/);
+  const stale = await call('GET', '/oauth/google/callback?code=abc&state=not-a-real-state');
+  assert.equal(stale.status, 302);
+  assert.match(stale.headers.get('location'), /\/settings\?gmail=error&reason=expired#gmail$/);
+  assert.doesNotMatch(await stale.text(), /Server error|OAuth state/);
+  const off = 'Gmail API error 403: Gmail API has not been used in project 123 before or it is disabled. Enable it by visiting ...';
+  assert.equal(oauthFailureReason(off), 'api_disabled');
+  assert.equal(oauthFailureReason('Scope not granted: x'), 'scopes');
+  assert.equal(oauthFailureReason('something odd'), 'unknown');
 });

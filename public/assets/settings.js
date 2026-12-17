@@ -1,10 +1,31 @@
 // Settings: Gmail, schedule and limits, targets, models and budget, resume, do-not-contact list.
-import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, usd, inr, fmtDate } from './app.js?v=20261217b';
+import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, usd, inr, fmtDate, meter, revealOnce } from './app.js?v=20261218a';
 
 const chips = header('settings');
 const main = document.getElementById('main');
 let D = null;
 let H = null;
+let oauthError = null; // reason code from a failed Gmail connect (?gmail=error&reason=...)
+
+// What went wrong connecting Gmail, in plain English, and what to do next. The technical detail is in the server log.
+const OAUTH_ERRORS = {
+  api_disabled: { text: 'Gmail couldn\'t connect: the Gmail API is turned off in your Google Cloud project. Turn it on, wait a minute, then connect again.', link: ['Turn on the Gmail API', 'https://console.cloud.google.com/apis/library/gmail.googleapis.com'] },
+  denied: { text: 'Gmail wasn\'t connected because access was not allowed on the Google screen. Connect again and allow both Gmail permissions.' },
+  cancelled: { text: 'The Google sign-in was cancelled before it finished. Connect again to try once more.' },
+  expired: { text: 'The Google sign-in took too long or was opened twice, so it expired. Connect again and finish it in one go.' },
+  no_refresh: { text: 'Google did not give the app a lasting sign-in. Remove the app from your Google account permissions, then connect again.', link: ['Open Google account permissions', 'https://myaccount.google.com/permissions'] },
+  scopes: { text: 'Not every Gmail permission was ticked on the Google screen. Connect again and tick both Gmail boxes.' },
+  client: { text: 'Google did not accept the app\'s OAuth client. Check GOOGLE_OAUTH_CLIENT_ID, the secret and the redirect URL (docs/GMAIL_SETUP.md), then connect again.' },
+  unknown: { text: 'Gmail couldn\'t connect. Try again; if it keeps failing, the app log has the details.' },
+};
+
+function oauthBanner() {
+  const e = OAUTH_ERRORS[oauthError] || OAUTH_ERRORS.unknown;
+  return el('div', { class: 'banner bad', role: 'alert' }, icon('alert'),
+    el('div', { class: 'grow' }, el('div', { class: 't', text: 'Gmail is not connected' }), el('div', { text: e.text }),
+      e.link ? el('a', { href: e.link[1], target: '_blank', rel: 'noopener noreferrer', style: 'display:inline-flex;gap:4px;align-items:center;margin-top:4px' }, e.link[0], icon('external')) : null),
+    el('div', { class: 'row' }, el('a', { class: 'btn small primary', href: '/oauth/google/start' }, icon('refresh'), 'Retry')));
+}
 
 const SECTIONS = [['gmail', 'Gmail'], ['schedule', 'Schedule and limits'], ['targets', 'Targets'], ['models', 'Models and budget'], ['resume', 'Resume'], ['suppression', 'Do not contact']];
 
@@ -40,6 +61,7 @@ async function saveGroup(btn, patch, form, okMsg = 'Saved') {
 function gmailSection() {
   const g = D.gmail;
   const parts = [];
+  if (oauthError && !g.connected) parts.push(oauthBanner());
   if (D.mode === 'mock') {
     parts.push(el('div', { class: 'banner info' }, icon('info'), el('div', { class: 'grow' }, el('div', { class: 't', text: 'Demo mailbox' }),
       el('div', { text: 'In demo mode drafts go to a pretend mailbox inside the app. Add the API key and Google OAuth client to .env to use your real Gmail (docs/GMAIL_SETUP.md).' }))));
@@ -58,7 +80,7 @@ function gmailSection() {
   } else {
     parts.push(el('p', { text: 'Not connected. Until you connect, "Create Gmail draft" downloads a .eml file instead.' }),
       D.gmailConfigured
-        ? el('a', { class: 'btn primary', href: '/oauth/google/start' }, icon('mail'), 'Connect Gmail')
+        ? el('a', { class: oauthError ? 'btn' : 'btn primary', href: '/oauth/google/start' }, icon('mail'), 'Connect Gmail')
         : el('div', { class: 'banner warn' }, icon('alert'), el('div', { class: 'grow' }, el('div', { class: 't', text: 'Google OAuth client not set' }),
           el('div', { text: 'Set GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and TOKEN_ENC_KEY in .env, restart the app, then come back here. Steps are in docs/GMAIL_SETUP.md.' }))));
   }
@@ -113,10 +135,6 @@ function modelsSection() {
   const selects = Object.fromEntries(['discover', 'research', 'writer', 'checker'].map((k) => [k, sel(k)]));
   const daily = el('input', { type: 'number', min: 0, max: 1000, step: 0.01, value: s.dailyBudgetUsd });
   const monthly = el('input', { type: 'number', min: 0, max: 1000, step: 0.01, value: s.monthlyBudgetUsd });
-  const meter = (v, max) => {
-    const pct = max > 0 ? Math.min(100, (v / max) * 100) : 0;
-    return el('div', { class: `meter${pct >= 100 ? ' bad' : pct >= 80 ? ' warn' : ''}` }, el('span', { style: `width:${pct.toFixed(1)}%` }));
-  };
   const presetRow = el('div', { class: 'row', style: 'margin-bottom:16px' }, el('span', { class: 'small muted', text: 'Presets:' }),
     Object.keys(D.presets).map((p) => el('button', { type: 'button', class: 'small', onclick: (e) => {
       for (const [k, v] of Object.entries(D.presets[p])) selects[k].value = v;
@@ -181,13 +199,13 @@ async function suppressionSection() {
   });
   async function fill() {
     const { items } = await api('GET', '/api/suppression');
-    list.replaceChildren(items.length ? el('table', { class: 'simple' }, el('tbody', {}, items.map((s) => el('tr', {},
+    list.replaceChildren(items.length ? el('div', { class: 'table-wrap' }, el('table', { class: 'simple' }, el('tbody', {}, items.map((s) => el('tr', {},
       el('td', {}, el('b', { text: s.domain })), el('td', { class: 'muted small', text: s.reason || '' }), el('td', { class: 'small muted', text: fmtDate(s.created_at) }),
       el('td', {}, el('button', { type: 'button', class: 'small ghost', onclick: async (e) => {
         if (!(await confirmDialog({ title: `Remove ${s.domain}?`, body: 'Drafts to this domain will be allowed again.', confirm: 'Remove', danger: true }))) return;
         await act(e.currentTarget, 'Removing', () => api('DELETE', `/api/suppression/${encodeURIComponent(s.domain)}`), { ok: `${s.domain} removed` });
         fill();
-      } }, 'Remove'))))))
+      } }, 'Remove')))))))
       : el('p', { class: 'muted small', text: 'Empty. Domains land here automatically when a reply says "not interested", "unsubscribe" and similar.' }));
   }
   fill().catch((e2) => list.replaceChildren(el('p', { class: 'muted', text: e2.message })));
@@ -201,6 +219,7 @@ async function render() {
     el('div', { class: 'settings-layout' }, nav,
       el('div', {}, gmailSection(), scheduleSection(), targetsSection(), modelsSection(), resumeSection(), await suppressionSection())));
   main.setAttribute('aria-busy', 'false');
+  revealOnce(main);
   if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
 }
 
@@ -208,6 +227,8 @@ async function load() {
   try {
     [D, H] = await Promise.all([api('GET', '/api/settings'), api('GET', '/api/home').catch(() => null)]);
     modeChips(chips, D);
+    const q0 = new URLSearchParams(location.search);
+    if (q0.get('gmail') === 'error') oauthError = q0.get('reason') || 'unknown';
     await render();
     const q = new URLSearchParams(location.search);
     if (q.get('gmail') === 'connected') toast(`Gmail connected${D.gmail.email ? `: ${D.gmail.email}` : ''}`);

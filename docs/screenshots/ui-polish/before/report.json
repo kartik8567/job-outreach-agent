@@ -1,0 +1,166 @@
+{
+  "login @ 1920x1080": {
+    "readyMs": 594,
+    "issues": []
+  },
+  "today @ 1920x1080": {
+    "readyMs": 878,
+    "issues": []
+  },
+  "review-long @ 1920x1080": {
+    "readyMs": 768,
+    "issues": []
+  },
+  "review-drafted @ 1920x1080": {
+    "readyMs": 712,
+    "issues": []
+  },
+  "review-replied @ 1920x1080": {
+    "readyMs": 735,
+    "issues": []
+  },
+  "review-nocontact @ 1920x1080": {
+    "readyMs": 610,
+    "issues": []
+  },
+  "activity @ 1920x1080": {
+    "readyMs": 623,
+    "issues": []
+  },
+  "settings @ 1920x1080": {
+    "readyMs": 623,
+    "issues": []
+  },
+  "login @ 1536x730-125pct": {
+    "readyMs": 604,
+    "issues": []
+  },
+  "today @ 1536x730-125pct": {
+    "readyMs": 571,
+    "issues": []
+  },
+  "review-long @ 1536x730-125pct": {
+    "readyMs": 786,
+    "issues": []
+  },
+  "review-drafted @ 1536x730-125pct": {
+    "readyMs": 718,
+    "issues": []
+  },
+  "review-replied @ 1536x730-125pct": {
+    "readyMs": 800,
+    "issues": []
+  },
+  "review-nocontact @ 1536x730-125pct": {
+    "readyMs": 592,
+    "issues": []
+  },
+  "activity @ 1536x730-125pct": {
+    "readyMs": 634,
+    "issues": []
+  },
+  "settings @ 1536x730-125pct": {
+    "readyMs": 640,
+    "issues": []
+  },
+  "login @ 1366x768": {
+    "readyMs": 551,
+    "issues": []
+  },
+  "today @ 1366x768": {
+    "readyMs": 572,
+    "issues": []
+  },
+  "review-long @ 1366x768": {
+    "readyMs": 899,
+    "issues": []
+  },
+  "review-drafted @ 1366x768": {
+    "readyMs": 653,
+    "issues": []
+  },
+  "review-replied @ 1366x768": {
+    "readyMs": 679,
+    "issues": []
+  },
+  "review-nocontact @ 1366x768": {
+    "readyMs": 572,
+    "issues": []
+  },
+  "activity @ 1366x768": {
+    "readyMs": 586,
+    "issues": []
+  },
+  "settings @ 1366x768": {
+    "readyMs": 634,
+    "issues": []
+  },
+  "login @ 1024x768": {
+    "readyMs": 540,
+    "issues": []
+  },
+  "today @ 1024x768": {
+    "readyMs": 581,
+    "issues": []
+  },
+  "review-long @ 1024x768": {
+    "readyMs": 720,
+    "issues": []
+  },
+  "review-drafted @ 1024x768": {
+    "readyMs": 676,
+    "issues": []
+  },
+  "review-replied @ 1024x768": {
+    "readyMs": 745,
+    "issues": []
+  },
+  "review-nocontact @ 1024x768": {
+    "readyMs": 599,
+    "issues": []
+  },
+  "activity @ 1024x768": {
+    "readyMs": 581,
+    "issues": []
+  },
+  "settings @ 1024x768": {
+    "readyMs": 745,
+    "issues": []
+  },
+  "login @ 390x844": {
+    "readyMs": 547,
+    "issues": []
+  },
+  "today @ 390x844": {
+    "readyMs": 574,
+    "issues": []
+  },
+  "review-long @ 390x844": {
+    "readyMs": 815,
+    "issues": []
+  },
+  "review-drafted @ 390x844": {
+    "readyMs": 740,
+    "issues": []
+  },
+  "review-replied @ 390x844": {
+    "readyMs": 745,
+    "issues": []
+  },
+  "review-nocontact @ 390x844": {
+    "readyMs": 589,
+    "issues": [
+      "overflows its box: div.grow (69>36) \"No public email address was foundThe system never \"",
+      "overflows its box: div.t (54>36) \"No public email address was found\"",
+      "overflows its box: div (69>36) \"The system never guesses addresses. Apply on their\""
+    ]
+  },
+  "activity @ 390x844": {
+    "readyMs": 587,
+    "issues": []
+  },
+  "settings @ 390x844": {
+    "readyMs": 599,
+    "issues": []
+  }
+}

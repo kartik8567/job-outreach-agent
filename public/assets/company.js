@@ -1,6 +1,6 @@
 // Review screen for one company: email editor with live rule checks, why this company, the tailored resume, history.
-import { el, icon, api, header, modeChips, statusPill, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil } from './app.js?v=20261217b';
-import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261217b';
+import { el, icon, api, header, modeChips, statusPill, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce } from './app.js?v=20261218a';
+import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218a';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -45,7 +45,7 @@ function head() {
   const c = D.company;
   const post = D.jobPosts[0];
   return el('div', {},
-    el('div', { class: 'crumbs' }, el('a', { href: '/' }, 'Today'), icon('chevronR'), el('span', { text: c.name })),
+    el('div', { class: 'crumbs' }, el('a', { href: '/' }, 'Today'), icon('chevronR'), el('span', { text: c.name, title: c.name })),
     el('div', { class: 'review-head' },
       el('div', {},
         el('h1', { text: c.name }),
@@ -80,7 +80,7 @@ function banners() {
   if (k === 'working') out.push(banner('info', 'clock', `${S.status.label}...`, 'This takes about a minute. The page updates by itself.', steps()));
   if (k === 'error') {
     out.push(banner('bad', 'alert', 'This company hit a problem', S.status.detail || 'Something went wrong.',
-      el('button', { type: 'button', class: 'primary small', onclick: (e) => retry(e.currentTarget) }, icon('refresh'), 'Retry')));
+      el('button', { type: 'button', class: initialEmail() ? 'small' : 'primary small', onclick: (e) => retry(e.currentTarget) }, icon('refresh'), 'Retry')));
   }
   if (k === 'needs_website') out.push(websiteForm());
   if (k === 'check') out.push(banner('warn', 'eye', 'Needs your check before drafting', S.status.detail || 'Read the email and the fact check carefully.'));
@@ -141,28 +141,49 @@ function emailCard(email) {
   const body = el('textarea', { class: 'body-input', id: 'body', rows: 16, 'aria-label': 'Email body', readonly: !editable || null });
   body.value = email.body;
   const counter = el('span', { class: 'counter', 'aria-live': 'polite' });
-  const checks = el('ul', { class: 'checks', 'aria-label': 'Writing rules' });
   const saveBtn = el('button', { type: 'button', class: 'small', onclick: (e) => save(e.currentTarget, email) }, 'Save changes');
   const saveState = el('span', { class: 'small muted', 'aria-live': 'polite' });
 
+  // The rule rows are built once; each check only flips a class and two text nodes.
+  const rows = RULE_ROWS.map(([rule, label]) => {
+    const ok = icon('check'); const no = icon('x'); const why = el('span', { class: 'muted' });
+    const li = el('li', { class: 'ok' }, ok, no, el('span', {}, label(), why));
+    return { rule, li, ok, no, why, state: null };
+  });
+  const checks = el('ul', { class: 'checks', 'aria-label': 'Writing rules' }, rows.map((r) => r.li));
+
   // The body grows with its text so the whole email, signature included, is visible without an inner scrollbar.
-  const fit = () => { body.style.height = 'auto'; body.style.height = `${body.scrollHeight + 4}px`; };
+  // Chrome and Edge do this in CSS (field-sizing: content); elsewhere it is measured once per frame, not per key.
+  const cssSizing = globalThis.CSS?.supports?.('field-sizing', 'content');
+  let fitQueued = false;
+  const fit = () => {
+    if (cssSizing || fitQueued) return;
+    fitQueued = true;
+    requestAnimationFrame(() => { fitQueued = false; body.style.height = 'auto'; body.style.height = `${body.scrollHeight + 4}px`; });
+  };
   body.addEventListener('input', fit);
 
   function refresh() {
     const r = checkRules({ subject: subject.value, body: body.value, signature: D.signature });
     counter.textContent = `${r.words} words`;
     counter.className = `counter ${r.words >= BODY_MIN_WORDS && r.words <= BODY_MAX_WORDS ? 'ok' : 'bad'}`;
-    checks.replaceChildren(...RULE_ROWS.map(([rule, label]) => {
-      const bad = r.issues.filter((i) => i.rule === rule);
-      return el('li', { class: bad.length ? 'no' : 'ok' }, icon(bad.length ? 'x' : 'check'),
-        el('span', {}, label(), bad.length ? el('span', { class: 'muted', text: `: ${bad.map((b) => b.detail).join('; ')}` }) : null));
-    }));
+    for (const row of rows) {
+      const bad = r.issues.filter((i) => i.rule === row.rule);
+      const text = bad.length ? `: ${bad.map((b) => b.detail).join('; ')}` : '';
+      const state = bad.length ? 'no' : 'ok';
+      if (row.state !== state) { row.li.className = state; row.ok.style.display = bad.length ? 'none' : ''; row.no.style.display = bad.length ? '' : 'none'; row.state = state; }
+      if (row.why.textContent !== text) row.why.textContent = text;
+    }
     saveBtn.hidden = !editable || !dirty;
     return r;
   }
+  // Typing never waits on the checks: they run once the keyboard pauses for 150 ms.
+  const refreshSoon = debounce(refresh, 150);
   for (const input of [subject, body]) {
-    input.addEventListener('input', () => { dirty = true; saveState.textContent = 'Unsaved changes'; refresh(); });
+    input.addEventListener('input', () => {
+      if (!dirty) { dirty = true; saveState.textContent = 'Unsaved changes'; saveBtn.hidden = !editable; }
+      refreshSoon();
+    });
   }
   editor = { subject, body, refresh, email, fit };
   refresh();
@@ -289,7 +310,7 @@ async function loadResume(box) {
     el('button', { type: 'button', 'aria-pressed': String(r.using === 'tailored'), onclick: (e) => switchResume(e.currentTarget, true, box) }, 'Tailored'),
     el('button', { type: 'button', 'aria-pressed': String(r.using === 'base'), onclick: (e) => switchResume(e.currentTarget, false, box) }, 'Base'));
   if (!r.tailorSetting) for (const b of seg.querySelectorAll('button')) disable(b, 'Tailoring is off in Settings > Resume');
-  const frame = el('iframe', { class: 'resume-frame', title: 'Resume preview', src: `${r.previewUrl}?t=${Date.now()}`, sandbox: '' });
+  const frame = el('iframe', { class: 'resume-frame', title: 'Resume preview', src: `${r.previewUrl}?t=${Date.now()}`, sandbox: '', loading: 'lazy' });
   const changes = tailored && row.changes?.length
     ? el('ul', { class: 'changes' }, row.changes.map((c) => el('li', { text: c.text })))
     : el('p', { class: 'muted small', text: r.using === 'base' ? 'Your base resume is attached unchanged.' : row?.error ? `Tailoring failed: ${row.error}. The base resume will be attached.` : 'Not tailored yet. It is built when the email is written.' });
@@ -336,13 +357,21 @@ function replyCard() {
 }
 
 async function timelineCard() {
-  const box = el('section', { class: 'card card-body', 'aria-labelledby': 'tl-h' }, el('h2', { id: 'tl-h', text: 'History' }));
+  // Drawn at once with a skeleton; the history fills in when it arrives, so it never holds up the page.
+  const sk = el('div', {}, skeleton('line', 3));
+  const box = el('section', { class: 'card card-body', 'aria-labelledby': 'tl-h' }, el('h2', { id: 'tl-h', text: 'History' }), sk);
+  fillTimeline(box, sk);
+  return box;
+}
+
+async function fillTimeline(box, sk) {
   try {
     const { items } = await api('GET', `/api/companies/${companyId}/timeline`);
+    sk.remove();
     box.append(items.length ? el('ol', { class: 'timeline' }, items.slice().reverse().map((t) => el('li', { class: t.tone === 'bad' ? 'bad' : '' },
       el('div', { class: 'when', text: fmtDate(t.at) }), el('div', {}, el('b', { text: t.label }), t.detail ? el('span', { class: 'muted', text: ` ${t.detail}` }) : null))))
       : el('p', { class: 'muted small', text: 'Nothing yet.' }));
-  } catch (err) { box.append(el('p', { class: 'muted', text: err.message })); }
+  } catch (err) { sk.remove(); box.append(el('p', { class: 'muted', text: err.message })); }
   return box;
 }
 
@@ -445,7 +474,8 @@ async function watch() {
   await pollUntil(async () => {
     const s = await api('GET', `/api/companies/${companyId}/status`);
     if (s.status.key !== 'working' && s.status.key !== 'queued') return s;
-    if (s.status.label !== S?.status.label) { S = s; render(); }
+    // Only the header and banners change while it works; the editor, resume and history are left alone.
+    if (s.status.label !== S?.status.label) { S = s; renderTop(); }
     return null;
   }, { ms: 2500, max: 300_000 });
   watching = false;
@@ -453,9 +483,14 @@ async function watch() {
 }
 
 // ---------- render
+function renderTop() {
+  const top = document.getElementById('top');
+  if (top) top.replaceChildren(head(), ...banners());
+}
+
 async function render() {
   const email = initialEmail();
-  const kids = [head(), ...banners()];
+  const kids = [el('div', { id: 'top' }, head(), ...banners())];
   if (email) {
     kids.push(el('div', { class: 'grid cols-2' }, emailCard(email), whyCard()));
     kids.push(replyCard(), followupCard());
@@ -474,6 +509,7 @@ async function render() {
   main.replaceChildren(...kids.filter(Boolean));
   editor?.fit();
   main.setAttribute('aria-busy', 'false');
+  revealOnce(main);
   document.title = `${D.company.name} - Job Outreach`;
 }
 
