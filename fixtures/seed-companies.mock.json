@@ -1,0 +1,35 @@
+{
+  "_note": "Fictional demo companies for MOCK_MODE.",
+  "companies": [
+    {
+      "name": "Ledgerly",
+      "domain": "ledgerly.example",
+      "ats": "greenhouse",
+      "token": "ledgerly"
+    },
+    {
+      "name": "Tiffinbox Labs",
+      "domain": "tiffinbox.example",
+      "ats": "lever",
+      "token": "tiffinbox"
+    },
+    {
+      "name": "Kirana Cloud",
+      "domain": "kiranacloud.example",
+      "ats": "ashby",
+      "token": "kiranacloud"
+    },
+    {
+      "name": "Byteforge",
+      "domain": "byteforge.example",
+      "ats": "greenhouse",
+      "token": "byteforge"
+    },
+    {
+      "name": "Quillstack",
+      "domain": "quillstack.example",
+      "ats": "greenhouse",
+      "token": "quillstack"
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+# One command: docker compose up --build
+# Without an API key everything runs in MOCK_MODE with a filled demo dashboard: http://localhost:8209
+# The values below are local-development defaults; put real secrets in .env (gitignored), never here.
+name: outreach
+
+x-app-env: &app-env
+  NODE_ENV: production
+  PORT: "8209"
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8209}
+  DATABASE_URL: postgres://outreach:outreach@postgres:5432/outreach
+  MOCK_MODE: ${MOCK_MODE:-1}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-demo-password}
+  SESSION_SECRET: ${SESSION_SECRET:-local-dev-only-session-secret-0123456789abcdef}
+  TOKEN_ENC_KEY: ${TOKEN_ENC_KEY:-}
+  GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+  GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+  RESUME_PDF_PATH: /resume/${RESUME_FILE:-Kartik_Resume.pdf}
+  FROM_NAME: ${FROM_NAME:-Kartik Kuhar}
+  FROM_EMAIL: ${FROM_EMAIL:-kartik.example@gmail.com}
+  DAILY_LIMIT: ${DAILY_LIMIT:-5}
+  TZ: ${TZ:-Asia/Kolkata}
+  SCHEDULE_TIME: ${SCHEDULE_TIME:-09:00}
+  MODEL_DISCOVER: ${MODEL_DISCOVER:-claude-haiku-5-5}
+  MODEL_RESEARCH: ${MODEL_RESEARCH:-claude-haiku-5-5}
+  MODEL_WRITER: ${MODEL_WRITER:-claude-haiku-5-5}
+  MODEL_CHECKER: ${MODEL_CHECKER:-claude-haiku-5-5}
+  MAX_SEARCHES_PER_COMPANY: ${MAX_SEARCHES_PER_COMPANY:-3}
+  WEB_FETCH_MAX_CONTENT_TOKENS: ${WEB_FETCH_MAX_CONTENT_TOKENS:-6000}
+
+x-app-volumes: &app-volumes
+  # Resume folder, read-only. Override the host path with RESUME_DIR in .env.
+  - type: bind
+    source: ${RESUME_DIR:-C:/Users/Kartik/OneDrive/Desktop/Kartik Resume}
+    target: /resume
+    read_only: true
+  # data/profile.json (gitignored) is read from here; falls back to data/profile.example.json.
+  - type: bind
+    source: ./data
+    target: /app/data
+    read_only: true
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: outreach
+      POSTGRES_PASSWORD: outreach
+      POSTGRES_DB: outreach
+    ports: ["5649:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U outreach -d outreach"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  setup:
+    build: .
+    command: ["sh", "-c", "node src/db/migrate.js && node scripts/seed-demo.js --if-empty"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: setup
+    volumes: *app-volumes
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  app:
+    build: .
+    environment:
+      <<: *app-env
+      SERVICE_NAME: app
+    volumes: *app-volumes
+    ports: ["8209:8209"]
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["node", "src/worker/index.js"]
+    environment:
+      <<: *app-env
+      SERVICE_NAME: worker
+    volumes: *app-volumes
+    depends_on:
+      setup: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+volumes:
+  pgdata:

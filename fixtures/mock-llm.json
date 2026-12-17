@@ -1,0 +1,74 @@
+{
+  "discover_jobs": [
+    {
+      "company": "Medwise",
+      "website": "https://medwise.example",
+      "title": "Python Developer (Fresher)",
+      "location": "Delhi",
+      "url": "https://medwise.example/careers/python-developer",
+      "why": "Fresher Python role on the company careers page, posted this month."
+    }
+  ],
+  "research_extra": {
+    "ledgerly.example": [
+      {
+        "text": "launched AutoMatch, which reconciles UPI payments against open invoices in real time",
+        "date": "2026-11-18",
+        "url": "https://ledgerly.example/blog/automatch-launch"
+      },
+      {
+        "text": "opened a Bengaluru engineering office and said it is hiring backend engineers",
+        "date": "2026-10-02",
+        "url": "https://news.example/ledgerly-bengaluru-office"
+      }
+    ],
+    "tiffinbox.example": [
+      {
+        "text": "started sending order updates on WhatsApp to all subscribers",
+        "date": "2026-12-01",
+        "url": "https://tiffinbox.example/blog/whatsapp-order-updates"
+      }
+    ],
+    "kiranacloud.example": [
+      {
+        "text": "released offline billing so stores can keep billing when the internet drops",
+        "date": "2026-11-05",
+        "url": "https://kiranacloud.example/blog/offline-billing"
+      }
+    ],
+    "shiplane.example": [
+      {
+        "text": "added webhook retries with backoff to its tracking API",
+        "date": "2026-11-25",
+        "url": "https://shiplane.example/blog/webhook-retries"
+      },
+      {
+        "kind": "person",
+        "name": "Priya Nair",
+        "role": "Talent Lead",
+        "text": "Priya Nair is the Talent Lead at Shiplane",
+        "url": "https://shiplane.example/careers"
+      }
+    ],
+    "medwise.example": [
+      {
+        "text": "launched WhatsApp appointment reminders for clinics",
+        "date": "2026-12-08",
+        "url": "https://medwise.example/blog/whatsapp-reminders"
+      }
+    ],
+    "byteforge.example": [
+      {
+        "text": "shipped a route planner for same-day deliveries",
+        "date": "2026-11-12",
+        "url": "https://byteforge.example/blog/route-planner"
+      }
+    ],
+    "quillstack.example": []
+  },
+  "linkedin": {
+    "ledgerly.example": "https://www.linkedin.com/company/ledgerly-example",
+    "tiffinbox.example": "https://www.linkedin.com/company/tiffinbox-example",
+    "shiplane.example": "https://www.linkedin.com/company/shiplane-example"
+  }
+}

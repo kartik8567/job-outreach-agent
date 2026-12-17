@@ -1,0 +1,291 @@
+{
+ "https://ledgerly.example": {
+  "body": "<!doctype html><html><head><title>Ledgerly</title></head><body><nav><a href=\"https://ledgerly.example/about\">About</a> <a href=\"https://ledgerly.example/careers\">Careers</a> <a href=\"https://ledgerly.example/contact\">Contact</a> <a href=\"https://ledgerly.example/blog\">Blog</a></nav><h1>Ledgerly</h1><p>Ledgerly builds invoice reconciliation software that matches bank entries to invoices automatically. It is used by finance teams at Indian small and mid-sized businesses.</p></body></html>"
+ },
+ "https://ledgerly.example/about": {
+  "body": "<!doctype html><html><head><title>About Ledgerly</title></head><body><nav><a href=\"https://ledgerly.example/about\">About</a> <a href=\"https://ledgerly.example/careers\">Careers</a> <a href=\"https://ledgerly.example/contact\">Contact</a> <a href=\"https://ledgerly.example/blog\">Blog</a></nav><h1>About us</h1><p>Ledgerly builds invoice reconciliation software that matches bank entries to invoices automatically. It is used by finance teams at Indian small and mid-sized businesses.</p></body></html>"
+ },
+ "https://ledgerly.example/careers": {
+  "body": "<!doctype html><html><head><title>Careers at Ledgerly</title></head><body><nav><a href=\"https://ledgerly.example/about\">About</a> <a href=\"https://ledgerly.example/careers\">Careers</a> <a href=\"https://ledgerly.example/contact\">Contact</a> <a href=\"https://ledgerly.example/blog\">Blog</a></nav><h1>Careers</h1><p>We hire engineers who like boring, reliable systems. Write to <a href=\"mailto:careers@ledgerly.example\">careers@ledgerly.example</a> with your resume.</p></body></html>"
+ },
+ "https://ledgerly.example/contact": {
+  "body": "<!doctype html><html><head><title>Contact Ledgerly</title></head><body><nav><a href=\"https://ledgerly.example/about\">About</a> <a href=\"https://ledgerly.example/careers\">Careers</a> <a href=\"https://ledgerly.example/contact\">Contact</a> <a href=\"https://ledgerly.example/blog\">Blog</a></nav><h1>Contact</h1><p>Support: support@ledgerly.example. Press: press@ledgerly.example.</p></body></html>"
+ },
+ "https://ledgerly.example/blog": {
+  "body": "<!doctype html><html><head><title>Ledgerly blog</title></head><body><nav><a href=\"https://ledgerly.example/about\">About</a> <a href=\"https://ledgerly.example/careers\">Careers</a> <a href=\"https://ledgerly.example/contact\">Contact</a> <a href=\"https://ledgerly.example/blog\">Blog</a></nav><h1>Blog</h1><p><a href=\"https://ledgerly.example/blog/automatch-launch\">launched AutoMatch, which reconciles UPI payments against open invoices in real time</a></p></body></html>"
+ },
+ "https://ledgerly.example/robots.txt": {
+  "body": "User-agent: *\nDisallow: /internal\n",
+  "contentType": "text/plain"
+ },
+ "https://ledgerly.example/blog/automatch-launch": {
+  "body": "<!doctype html><html><head><title>launched AutoMatch, which reconciles UPI payments against open invoices in real time</title></head><body><h1>launched AutoMatch, which reconciles UPI payments against open invoices in real time</h1><p>2026-11-18</p></body></html>"
+ },
+ "https://boards-api.greenhouse.io/v1/boards/ledgerly/jobs?content=true": {
+  "body": {
+   "jobs": [
+    {
+     "title": "Backend Engineer (SDE 1)",
+     "location": {
+      "name": "Bengaluru, India"
+     },
+     "absolute_url": "https://job-boards.greenhouse.io/ledgerly/jobs/ledgerly-1",
+     "content": "&lt;p&gt;Work on our Node.js and PostgreSQL services that import bank statements and match them to invoices. We use Redis queues and Docker. 0-2 years of experience; freshers with strong projects are welcome.&lt;/p&gt;",
+     "first_published": "2026-12-10T10:00:00Z",
+     "updated_at": "2026-12-12T10:00:00Z"
+    },
+    {
+     "title": "Senior Backend Engineer",
+     "location": {
+      "name": "Bengaluru, India"
+     },
+     "absolute_url": "https://job-boards.greenhouse.io/ledgerly/jobs/ledgerly-2",
+     "content": "&lt;p&gt;5+ years building payment systems.&lt;/p&gt;",
+     "first_published": "2026-12-10T10:00:00Z",
+     "updated_at": "2026-12-12T10:00:00Z"
+    },
+    {
+     "title": "Sales Manager",
+     "location": {
+      "name": "Mumbai, India"
+     },
+     "absolute_url": "https://job-boards.greenhouse.io/ledgerly/jobs/ledgerly-3",
+     "content": "&lt;p&gt;Own enterprise accounts.&lt;/p&gt;",
+     "first_published": "2026-12-10T10:00:00Z",
+     "updated_at": "2026-12-12T10:00:00Z"
+    }
+   ]
+  }
+ },
+ "https://tiffinbox.example": {
+  "body": "<!doctype html><html><head><title>Tiffinbox Labs</title></head><body><nav><a href=\"https://tiffinbox.example/about\">About</a> <a href=\"https://tiffinbox.example/careers\">Careers</a> <a href=\"https://tiffinbox.example/contact\">Contact</a> <a href=\"https://tiffinbox.example/blog\">Blog</a></nav><h1>Tiffinbox Labs</h1><p>Tiffinbox Labs builds the ordering and dispatch platform behind home-style meal subscriptions. Office workers in Gurugram and Noida use it to order daily tiffins.</p></body></html>"
+ },
+ "https://tiffinbox.example/about": {
+  "body": "<!doctype html><html><head><title>About Tiffinbox Labs</title></head><body><nav><a href=\"https://tiffinbox.example/about\">About</a> <a href=\"https://tiffinbox.example/careers\">Careers</a> <a href=\"https://tiffinbox.example/contact\">Contact</a> <a href=\"https://tiffinbox.example/blog\">Blog</a></nav><h1>About us</h1><p>Tiffinbox Labs builds the ordering and dispatch platform behind home-style meal subscriptions. Office workers in Gurugram and Noida use it to order daily tiffins.</p></body></html>"
+ },
+ "https://tiffinbox.example/careers": {
+  "body": "<!doctype html><html><head><title>Careers at Tiffinbox Labs</title></head><body><nav><a href=\"https://tiffinbox.example/about\">About</a> <a href=\"https://tiffinbox.example/careers\">Careers</a> <a href=\"https://tiffinbox.example/contact\">Contact</a> <a href=\"https://tiffinbox.example/blog\">Blog</a></nav><h1>Careers</h1><p>Open roles are listed below. Questions about hiring: <a href=\"mailto:jobs@tiffinbox.example\">jobs@tiffinbox.example</a>.</p></body></html>"
+ },
+ "https://tiffinbox.example/contact": {
+  "body": "<!doctype html><html><head><title>Contact Tiffinbox Labs</title></head><body><nav><a href=\"https://tiffinbox.example/about\">About</a> <a href=\"https://tiffinbox.example/careers\">Careers</a> <a href=\"https://tiffinbox.example/contact\">Contact</a> <a href=\"https://tiffinbox.example/blog\">Blog</a></nav><h1>Contact</h1><p>Customer care: care@tiffinbox.example</p></body></html>"
+ },
+ "https://tiffinbox.example/blog": {
+  "body": "<!doctype html><html><head><title>Tiffinbox Labs blog</title></head><body><nav><a href=\"https://tiffinbox.example/about\">About</a> <a href=\"https://tiffinbox.example/careers\">Careers</a> <a href=\"https://tiffinbox.example/contact\">Contact</a> <a href=\"https://tiffinbox.example/blog\">Blog</a></nav><h1>Blog</h1><p><a href=\"https://tiffinbox.example/blog/whatsapp-order-updates\">started sending order updates on WhatsApp to all subscribers</a></p></body></html>"
+ },
+ "https://tiffinbox.example/robots.txt": {
+  "body": "User-agent: *\nDisallow: /internal\n",
+  "contentType": "text/plain"
+ },
+ "https://tiffinbox.example/blog/whatsapp-order-updates": {
+  "body": "<!doctype html><html><head><title>started sending order updates on WhatsApp to all subscribers</title></head><body><h1>started sending order updates on WhatsApp to all subscribers</h1><p>2026-12-01</p></body></html>"
+ },
+ "https://api.lever.co/v0/postings/tiffinbox?mode=json": {
+  "body": [
+   {
+    "text": "Full Stack Developer - Freshers",
+    "categories": {
+     "location": "Gurugram",
+     "allLocations": [
+      "Gurugram"
+     ]
+    },
+    "hostedUrl": "https://jobs.lever.co/tiffinbox/tiffinbox-1",
+    "descriptionPlain": "Build features in our React and Node.js apps, WhatsApp order updates, and webhooks from payment providers. Freshers and 0-1 years welcome.",
+    "lists": [],
+    "createdAt": 1796810400000,
+    "workplaceType": "onsite",
+    "country": "IN"
+   }
+  ]
+ },
+ "https://kiranacloud.example": {
+  "body": "<!doctype html><html><head><title>Kirana Cloud</title></head><body><nav><a href=\"https://kiranacloud.example/about\">About</a> <a href=\"https://kiranacloud.example/careers\">Careers</a> <a href=\"https://kiranacloud.example/contact\">Contact</a> <a href=\"https://kiranacloud.example/blog\">Blog</a></nav><h1>Kirana Cloud</h1><p>Kirana Cloud builds billing and stock software for neighbourhood grocery stores. Store owners use it on a phone to bill customers and reorder stock.</p></body></html>"
+ },
+ "https://kiranacloud.example/about": {
+  "body": "<!doctype html><html><head><title>About Kirana Cloud</title></head><body><nav><a href=\"https://kiranacloud.example/about\">About</a> <a href=\"https://kiranacloud.example/careers\">Careers</a> <a href=\"https://kiranacloud.example/contact\">Contact</a> <a href=\"https://kiranacloud.example/blog\">Blog</a></nav><h1>About us</h1><p>Kirana Cloud builds billing and stock software for neighbourhood grocery stores. Store owners use it on a phone to bill customers and reorder stock.</p></body></html>"
+ },
+ "https://kiranacloud.example/careers": {
+  "body": "<!doctype html><html><head><title>Careers at Kirana Cloud</title></head><body><nav><a href=\"https://kiranacloud.example/about\">About</a> <a href=\"https://kiranacloud.example/careers\">Careers</a> <a href=\"https://kiranacloud.example/contact\">Contact</a> <a href=\"https://kiranacloud.example/blog\">Blog</a></nav><h1>Careers</h1><p>Apply through the job links on this page. We read every application.</p></body></html>"
+ },
+ "https://kiranacloud.example/contact": {
+  "body": "<!doctype html><html><head><title>Contact Kirana Cloud</title></head><body><nav><a href=\"https://kiranacloud.example/about\">About</a> <a href=\"https://kiranacloud.example/careers\">Careers</a> <a href=\"https://kiranacloud.example/contact\">Contact</a> <a href=\"https://kiranacloud.example/blog\">Blog</a></nav><h1>Contact</h1><p>For product help, use the in-app chat.</p></body></html>"
+ },
+ "https://kiranacloud.example/blog": {
+  "body": "<!doctype html><html><head><title>Kirana Cloud blog</title></head><body><nav><a href=\"https://kiranacloud.example/about\">About</a> <a href=\"https://kiranacloud.example/careers\">Careers</a> <a href=\"https://kiranacloud.example/contact\">Contact</a> <a href=\"https://kiranacloud.example/blog\">Blog</a></nav><h1>Blog</h1><p><a href=\"https://kiranacloud.example/blog/offline-billing\">released offline billing so stores can keep billing when the internet drops</a></p></body></html>"
+ },
+ "https://kiranacloud.example/robots.txt": {
+  "body": "User-agent: *\nDisallow: /internal\n",
+  "contentType": "text/plain"
+ },
+ "https://kiranacloud.example/blog/offline-billing": {
+  "body": "<!doctype html><html><head><title>released offline billing so stores can keep billing when the internet drops</title></head><body><h1>released offline billing so stores can keep billing when the internet drops</h1><p>2026-11-05</p></body></html>"
+ },
+ "https://api.ashbyhq.com/posting-api/job-board/kiranacloud": {
+  "body": {
+   "jobs": [
+    {
+     "title": "Software Engineer, Backend (0-2 years)",
+     "location": "Noida, India",
+     "secondaryLocations": [],
+     "jobUrl": "https://jobs.ashbyhq.com/kiranacloud/kiranacloud-1",
+     "descriptionPlain": "Python and PostgreSQL services for billing and inventory. 0-2 years.",
+     "publishedAt": "2026-12-11T10:00:00Z",
+     "isListed": true,
+     "isRemote": false
+    }
+   ]
+  }
+ },
+ "https://shiplane.example": {
+  "body": "<!doctype html><html><head><title>Shiplane</title></head><body><nav><a href=\"https://shiplane.example/about\">About</a> <a href=\"https://shiplane.example/careers\">Careers</a> <a href=\"https://shiplane.example/contact\">Contact</a> <a href=\"https://shiplane.example/blog\">Blog</a></nav><h1>Shiplane</h1><p>Shiplane builds shipment tracking APIs for e-commerce brands. Brands use it to send customers live delivery updates from many courier partners.</p></body></html>"
+ },
+ "https://shiplane.example/about": {
+  "body": "<!doctype html><html><head><title>About Shiplane</title></head><body><nav><a href=\"https://shiplane.example/about\">About</a> <a href=\"https://shiplane.example/careers\">Careers</a> <a href=\"https://shiplane.example/contact\">Contact</a> <a href=\"https://shiplane.example/blog\">Blog</a></nav><h1>About us</h1><p>Shiplane builds shipment tracking APIs for e-commerce brands. Brands use it to send customers live delivery updates from many courier partners.</p></body></html>"
+ },
+ "https://shiplane.example/careers": {
+  "body": "<!doctype html><html><head><title>Priya Nair is the Talent Lead at Shiplane</title></head><body><h1>Priya Nair is the Talent Lead at Shiplane</h1><p>undefined</p></body></html>"
+ },
+ "https://shiplane.example/contact": {
+  "body": "<!doctype html><html><head><title>Contact Shiplane</title></head><body><nav><a href=\"https://shiplane.example/about\">About</a> <a href=\"https://shiplane.example/careers\">Careers</a> <a href=\"https://shiplane.example/contact\">Contact</a> <a href=\"https://shiplane.example/blog\">Blog</a></nav><h1>Contact</h1><p>Sales: sales@shiplane.example</p></body></html>"
+ },
+ "https://shiplane.example/blog": {
+  "body": "<!doctype html><html><head><title>Shiplane blog</title></head><body><nav><a href=\"https://shiplane.example/about\">About</a> <a href=\"https://shiplane.example/careers\">Careers</a> <a href=\"https://shiplane.example/contact\">Contact</a> <a href=\"https://shiplane.example/blog\">Blog</a></nav><h1>Blog</h1><p><a href=\"https://shiplane.example/blog/webhook-retries\">added webhook retries with backoff to its tracking API</a></p><p><a href=\"https://shiplane.example/careers\">Priya Nair is the Talent Lead at Shiplane</a></p></body></html>"
+ },
+ "https://shiplane.example/robots.txt": {
+  "body": "User-agent: *\nDisallow: /internal\n",
+  "contentType": "text/plain"
+ },
+ "https://shiplane.example/blog/webhook-retries": {
+  "body": "<!doctype html><html><head><title>added webhook retries with backoff to its tracking API</title></head><body><h1>added webhook retries with backoff to its tracking API</h1><p>2026-11-25</p></body></html>"
+ },
+ "https://medwise.example": {
+  "body": "<!doctype html><html><head><title>Medwise</title></head><body><nav><a href=\"https://medwise.example/about\">About</a> <a href=\"https://medwise.example/careers\">Careers</a> <a href=\"https://medwise.example/contact\">Contact</a> <a href=\"https://medwise.example/blog\">Blog</a></nav><h1>Medwise</h1><p>Medwise builds appointment and records software for small clinics. Doctors in Delhi use it to book patients and keep prescriptions in one place.</p></body></html>"
+ },
+ "https://medwise.example/about": {
+  "body": "<!doctype html><html><head><title>About Medwise</title></head><body><nav><a href=\"https://medwise.example/about\">About</a> <a href=\"https://medwise.example/careers\">Careers</a> <a href=\"https://medwise.example/contact\">Contact</a> <a href=\"https://medwise.example/blog\">Blog</a></nav><h1>About us</h1><p>Medwise builds appointment and records software for small clinics. Doctors in Delhi use it to book patients and keep prescriptions in one place.</p></body></html>"
+ },
+ "https://medwise.example/careers": {
+  "body": "<!doctype html><html><head><title>Careers at Medwise</title></head><body><nav><a href=\"https://medwise.example/about\">About</a> <a href=\"https://medwise.example/careers\">Careers</a> <a href=\"https://medwise.example/contact\">Contact</a> <a href=\"https://medwise.example/blog\">Blog</a></nav><h1>Careers</h1><p>Interested in joining? Email <a href=\"mailto:talent@medwise.example\">talent@medwise.example</a>.</p></body></html>"
+ },
+ "https://medwise.example/contact": {
+  "body": "<!doctype html><html><head><title>Contact Medwise</title></head><body><nav><a href=\"https://medwise.example/about\">About</a> <a href=\"https://medwise.example/careers\">Careers</a> <a href=\"https://medwise.example/contact\">Contact</a> <a href=\"https://medwise.example/blog\">Blog</a></nav><h1>Contact</h1><p>Privacy questions: privacy@medwise.example</p></body></html>"
+ },
+ "https://medwise.example/blog": {
+  "body": "<!doctype html><html><head><title>Medwise blog</title></head><body><nav><a href=\"https://medwise.example/about\">About</a> <a href=\"https://medwise.example/careers\">Careers</a> <a href=\"https://medwise.example/contact\">Contact</a> <a href=\"https://medwise.example/blog\">Blog</a></nav><h1>Blog</h1><p><a href=\"https://medwise.example/blog/whatsapp-reminders\">launched WhatsApp appointment reminders for clinics</a></p></body></html>"
+ },
+ "https://medwise.example/robots.txt": {
+  "body": "User-agent: *\nDisallow: /internal\n",
+  "contentType": "text/plain"
+ },
+ "https://medwise.example/blog/whatsapp-reminders": {
+  "body": "<!doctype html><html><head><title>launched WhatsApp appointment reminders for clinics</title></head><body><h1>launched WhatsApp appointment reminders for clinics</h1><p>2026-12-08</p></body></html>"
+ },
+ "https://medwise.example/careers/python-developer": {
+  "body": "<!doctype html><html><head><title>Python Developer (Fresher)</title></head><body><h1>Python Developer (Fresher)</h1><p>Freshers welcome. Python, Flask, PostgreSQL.</p></body></html>"
+ },
+ "https://byteforge.example": {
+  "body": "<!doctype html><html><head><title>Byteforge</title></head><body><nav><a href=\"https://byteforge.example/about\">About</a> <a href=\"https://byteforge.example/careers\">Careers</a> <a href=\"https://byteforge.example/contact\">Contact</a> <a href=\"https://byteforge.example/blog\">Blog</a></nav><h1>Byteforge</h1><p>Byteforge builds internal tools for logistics companies. Operations teams use it to plan routes and track drivers.</p></body></html>"
+ },
+ "https://byteforge.example/about": {
+  "body": "<!doctype html><html><head><title>About Byteforge</title></head><body><nav><a href=\"https://byteforge.example/about\">About</a> <a href=\"https://byteforge.example/careers\">Careers</a> <a href=\"https://byteforge.example/contact\">Contact</a> <a href=\"https://byteforge.example/blog\">Blog</a></nav><h1>About us</h1><p>Byteforge builds internal tools for logistics companies. Operations teams use it to plan routes and track drivers.</p></body></html>"
+ },
+ "https://byteforge.example/careers": {
+  "body": "<!doctype html><html><head><title>Careers at Byteforge</title></head><body><nav><a href=\"https://byteforge.example/about\">About</a> <a href=\"https://byteforge.example/careers\">Careers</a> <a href=\"https://byteforge.example/contact\">Contact</a> <a href=\"https://byteforge.example/blog\">Blog</a></nav><h1>Careers</h1><p>See open roles below.</p></body></html>"
+ },
+ "https://byteforge.example/contact": {
+  "body": "<!doctype html><html><head><title>Contact Byteforge</title></head><body><nav><a href=\"https://byteforge.example/about\">About</a> <a href=\"https://byteforge.example/careers\">Careers</a> <a href=\"https://byteforge.example/contact\">Contact</a> <a href=\"https://byteforge.example/blog\">Blog</a></nav><h1>Contact</h1><p>hello@byteforge.example</p></body></html>"
+ },
+ "https://byteforge.example/blog": {
+  "body": "<!doctype html><html><head><title>Byteforge blog</title></head><body><nav><a href=\"https://byteforge.example/about\">About</a> <a href=\"https://byteforge.example/careers\">Careers</a> <a href=\"https://byteforge.example/contact\">Contact</a> <a href=\"https://byteforge.example/blog\">Blog</a></nav><h1>Blog</h1><p><a href=\"https://byteforge.example/blog/route-planner\">shipped a route planner for same-day deliveries</a></p></body></html>"
+ },
+ "https://byteforge.example/robots.txt": {
+  "body": "User-agent: *\nDisallow: /internal\n",
+  "contentType": "text/plain"
+ },
+ "https://byteforge.example/blog/route-planner": {
+  "body": "<!doctype html><html><head><title>shipped a route planner for same-day deliveries</title></head><body><h1>shipped a route planner for same-day deliveries</h1><p>2026-11-12</p></body></html>"
+ },
+ "https://boards-api.greenhouse.io/v1/boards/byteforge/jobs?content=true": {
+  "body": {
+   "jobs": [
+    {
+     "title": "Software Developer",
+     "location": {
+      "name": "Bengaluru"
+     },
+     "absolute_url": "https://job-boards.greenhouse.io/byteforge/jobs/byteforge-1",
+     "content": "&lt;p&gt;Build REST APIs in Node.js. Entry level.&lt;/p&gt;",
+     "first_published": "2026-12-10T10:00:00Z",
+     "updated_at": "2026-12-12T10:00:00Z"
+    }
+   ]
+  }
+ },
+ "https://quillstack.example": {
+  "body": "<!doctype html><html><head><title>Quillstack</title></head><body><nav><a href=\"https://quillstack.example/about\">About</a> <a href=\"https://quillstack.example/careers\">Careers</a> <a href=\"https://quillstack.example/contact\">Contact</a> <a href=\"https://quillstack.example/blog\">Blog</a></nav><h1>Quillstack</h1><p>Quillstack builds a writing assistant for legal teams.</p></body></html>"
+ },
+ "https://quillstack.example/about": {
+  "body": "<!doctype html><html><head><title>About Quillstack</title></head><body><nav><a href=\"https://quillstack.example/about\">About</a> <a href=\"https://quillstack.example/careers\">Careers</a> <a href=\"https://quillstack.example/contact\">Contact</a> <a href=\"https://quillstack.example/blog\">Blog</a></nav><h1>About us</h1><p>Quillstack builds a writing assistant for legal teams.</p></body></html>"
+ },
+ "https://quillstack.example/careers": {
+  "body": "<!doctype html><html><head><title>Careers at Quillstack</title></head><body><nav><a href=\"https://quillstack.example/about\">About</a> <a href=\"https://quillstack.example/careers\">Careers</a> <a href=\"https://quillstack.example/contact\">Contact</a> <a href=\"https://quillstack.example/blog\">Blog</a></nav><h1>Careers</h1><p>Open roles below.</p></body></html>"
+ },
+ "https://quillstack.example/contact": {
+  "body": "<!doctype html><html><head><title>Contact Quillstack</title></head><body><nav><a href=\"https://quillstack.example/about\">About</a> <a href=\"https://quillstack.example/careers\">Careers</a> <a href=\"https://quillstack.example/contact\">Contact</a> <a href=\"https://quillstack.example/blog\">Blog</a></nav><h1>Contact</h1><p>team@quillstack.example</p></body></html>"
+ },
+ "https://quillstack.example/blog": {
+  "body": "<!doctype html><html><head><title>Quillstack blog</title></head><body><nav><a href=\"https://quillstack.example/about\">About</a> <a href=\"https://quillstack.example/careers\">Careers</a> <a href=\"https://quillstack.example/contact\">Contact</a> <a href=\"https://quillstack.example/blog\">Blog</a></nav><h1>Blog</h1></body></html>"
+ },
+ "https://quillstack.example/robots.txt": {
+  "body": "User-agent: *\nDisallow: /internal\n",
+  "contentType": "text/plain"
+ },
+ "https://boards-api.greenhouse.io/v1/boards/quillstack/jobs?content=true": {
+  "body": {
+   "jobs": [
+    {
+     "title": "Backend Developer",
+     "location": {
+      "name": "Remote, India"
+     },
+     "absolute_url": "https://job-boards.greenhouse.io/quillstack/jobs/quillstack-1",
+     "content": "&lt;p&gt;Python, FastAPI. Junior role.&lt;/p&gt;",
+     "first_published": "2026-12-10T10:00:00Z",
+     "updated_at": "2026-12-12T10:00:00Z"
+    }
+   ]
+  }
+ },
+ "https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&hitsPerPage=6": {
+  "body": {
+   "hits": [
+    {
+     "objectID": "900002",
+     "title": "Ask HN: Who wants to be hired? (December 2026)"
+    },
+    {
+     "objectID": "900001",
+     "title": "Ask HN: Who is hiring? (December 2026)"
+    }
+   ]
+  }
+ },
+ "https://hn.algolia.com/api/v1/search?tags=comment,story_900001&hitsPerPage=1000": {
+  "body": {
+   "hits": [
+    {
+     "objectID": "900101",
+     "parent_id": 900001,
+     "created_at": "2026-12-01T17:00:00Z",
+     "comment_text": "Shiplane | Node.js Developer | REMOTE (India) | Full-time | <a href=\"https:&#x2F;&#x2F;shiplane.example\" rel=\"nofollow\">https:&#x2F;&#x2F;shiplane.example</a><p>We build shipment tracking APIs. Looking for a Node.js developer with 0-2 years of experience who has worked with webhooks and queues."
+    },
+    {
+     "objectID": "900102",
+     "parent_id": 900001,
+     "created_at": "2026-12-01T17:05:00Z",
+     "comment_text": "Acme Robotics | Staff Engineer | ONSITE Berlin | <a href=\"https:&#x2F;&#x2F;acme.example\">acme.example</a><p>10+ years."
+    }
+   ]
+  }
+ }
+}
