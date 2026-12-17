@@ -176,5 +176,5 @@ src/
 migrations/   SQL migrations            public/  dashboard (plain HTML/CSS/JS)
 config/seed-companies.json              fixtures/  offline data for tests and the demo
 scripts/      build-profile, build-fixtures, seed-demo
-test/         node:test suites against Postgres (49 tests)
+test/         node:test suites against Postgres (51 tests)
 ```
