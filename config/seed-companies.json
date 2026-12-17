@@ -1,0 +1,23 @@
+{
+  "_note": "Indian product companies with public ATS job boards. Each token returned HTTP 200 from its public board endpoint on 2026-12-17. Add or remove entries freely; discovery only keeps posts that match your roles and locations.",
+  "companies": [
+    { "name": "Razorpay", "domain": "razorpay.com", "ats": "greenhouse", "token": "razorpaysoftwareprivatelimited" },
+    { "name": "Groww", "domain": "groww.in", "ats": "greenhouse", "token": "groww" },
+    { "name": "Druva", "domain": "druva.com", "ats": "greenhouse", "token": "druva" },
+    { "name": "InMobi", "domain": "inmobi.com", "ats": "greenhouse", "token": "inmobi" },
+    { "name": "Glance", "domain": "glance.com", "ats": "greenhouse", "token": "glance" },
+    { "name": "slice", "domain": "sliceit.com", "ats": "greenhouse", "token": "slice" },
+    { "name": "Observe.AI", "domain": "observe.ai", "ats": "greenhouse", "token": "observeai" },
+    { "name": "Meesho", "domain": "meesho.com", "ats": "lever", "token": "meesho" },
+    { "name": "Zeta", "domain": "zeta.tech", "ats": "lever", "token": "zeta" },
+    { "name": "CRED", "domain": "cred.club", "ats": "lever", "token": "cred" },
+    { "name": "Freshworks", "domain": "freshworks.com", "ats": "lever", "token": "freshworks" },
+    { "name": "Paytm", "domain": "paytm.com", "ats": "lever", "token": "paytm" },
+    { "name": "Hevo Data", "domain": "hevodata.com", "ats": "lever", "token": "hevodata" },
+    { "name": "Atlan", "domain": "atlan.com", "ats": "ashby", "token": "atlan" },
+    { "name": "Sarvam AI", "domain": "sarvam.ai", "ats": "ashby", "token": "sarvam" },
+    { "name": "Composio", "domain": "composio.dev", "ats": "ashby", "token": "composio" },
+    { "name": "Plane", "domain": "plane.so", "ats": "ashby", "token": "plane" },
+    { "name": "Navi", "domain": "navi.com", "ats": "ashby", "token": "navi" }
+  ]
+}
