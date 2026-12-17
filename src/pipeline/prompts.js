@@ -109,7 +109,9 @@ List every factual claim in the email body as a separate item:
 - about "candidate": claims about the sender (skills, projects, numbers, employers, roles, education). Quote the exact supporting
   text from the resume as "evidence", or null if the resume does not support it.
 Mark supported=false when the support is missing, or the claim adds detail (numbers, scope, technologies, titles) that the
-source does not state. Greetings, the ask and opinions ("I like how...") are not claims. Be literal and strict.`;
+source does not state. Greetings, the ask and opinions ("I like how...") are not claims. Be literal and strict.
+The sender describing himself as a fresher, early-career or recent-graduate software engineer is the given context of the
+email (his degree ends in the resume's final year), not a claim to check.`;
 
 export const CHECKER_SCHEMA = obj({
   claims: arr(obj({
