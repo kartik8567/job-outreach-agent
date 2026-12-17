@@ -92,7 +92,6 @@ export function parseResume(html) {
 
   return {
     name,
-    target: 'Backend, full-stack and software engineer roles (fresher, 0-2 years)',
     contact,
     summary,
     skills,
