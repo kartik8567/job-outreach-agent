@@ -110,8 +110,14 @@ export function createGoogleGmail() {
   return {
     name: 'google',
     async status() {
-      const { rows } = await query(`SELECT account_email FROM oauth_tokens WHERE provider='google'`);
-      return { connected: !!rows[0], email: rows[0]?.account_email || null, mode: 'gmail', configured: oauthConfigured() };
+      const { rows } = await query(`SELECT account_email, created_at FROM oauth_tokens WHERE provider='google'`);
+      const at = rows[0]?.created_at || null;
+      return {
+        connected: !!rows[0], email: rows[0]?.account_email || null, mode: 'gmail', configured: oauthConfigured(),
+        connectedAt: at,
+        // While the Google consent screen is in Testing, refresh tokens expire 7 days after sign-in.
+        testingExpiresAt: at ? new Date(new Date(at).getTime() + 7 * 86400_000).toISOString() : null,
+      };
     },
     async disconnect() {
       accessCache = null;

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from '../config.js';
-import { pool } from '../db/pool.js';
+import { pool, query } from '../db/pool.js';
 import { migrate } from '../db/migrate.js';
 import { getSettings } from '../lib/store.js';
 import { log } from '../lib/log.js';
@@ -59,7 +59,12 @@ async function main() {
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
   // Heartbeat file for the container healthcheck (the worker serves no HTTP).
-  const beat = () => { try { fs.writeFileSync(HEARTBEAT, String(Date.now())); } catch {} };
+  const beat = () => {
+    try { fs.writeFileSync(HEARTBEAT, String(Date.now())); } catch {}
+    // Also in Postgres, so the dashboard can tell whether queued work will actually run.
+    query(`INSERT INTO heartbeats(name, seen_at, detail) VALUES ('worker', now(), $1)
+           ON CONFLICT (name) DO UPDATE SET seen_at=now(), detail=EXCLUDED.detail`, [{ pid: process.pid, mock: config.mockMode }]).catch(() => {});
+  };
   beat();
   const beatTimer = setInterval(beat, 10_000);
   let lastTick = 0;

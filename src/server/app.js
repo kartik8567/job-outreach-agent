@@ -16,6 +16,10 @@ import { createGmailDraft, exportEml, GmailNotConnectedError } from '../pipeline
 import { initAuth, login, logout, requireAuth, sessionOf } from './auth.js';
 import { startAuth, finishAuth, oauthConfigured } from '../providers/gmail/google.js';
 import { log } from '../lib/log.js';
+import { mountViews, companyRows, startCompany } from './views.js';
+import { signature } from '../lib/profile.js';
+
+const safeSignature = () => { try { return signature(); } catch { return ''; } };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, '../../public');
@@ -98,6 +102,11 @@ export function createApp() {
   app.get('/login', (req, res) => (sessionOf(req) ? res.redirect('/') : res.sendFile(path.join(PUBLIC, 'login.html'))));
   app.post('/api/login', login);
   app.post('/api/logout', logout);
+  // The writing rules are pure code with no imports: the review screen runs the same checks live as you type.
+  app.get('/assets/rules.js', (_req, res) => {
+    res.type('application/javascript');
+    res.sendFile(path.resolve(here, '../pipeline/rules.js'));
+  });
   app.use('/assets', express.static(path.join(PUBLIC, 'assets'), { maxAge: '1h' }));
 
   // ---- Gmail OAuth callback: protected by the one-time state + PKCE verifier (cookie may be on another host name)
@@ -113,6 +122,7 @@ export function createApp() {
   app.get('/', (_req, res) => res.sendFile(path.join(PUBLIC, 'index.html')));
   app.get('/company/:id', (_req, res) => res.sendFile(path.join(PUBLIC, 'company.html')));
   app.get('/settings', (_req, res) => res.sendFile(path.join(PUBLIC, 'settings.html')));
+  app.get('/activity', (_req, res) => res.sendFile(path.join(PUBLIC, 'activity.html')));
 
   app.get('/oauth/google/start', wrap(async (_req, res) => {
     if (config.mockMode) return res.redirect('/settings?gmail=mock');
@@ -130,6 +140,7 @@ export function createApp() {
        FROM companies c LEFT JOIN emails e ON e.company_id=c.id AND e.kind='initial'
        ORDER BY c.updated_at DESC`,
     );
+    const statusById = new Map((await companyRows()).map((r) => [r.id, r.status]));
     const { gmail, mode } = await providers();
     const costs = await costSummary();
     const settings = await getSettings();
@@ -137,7 +148,7 @@ export function createApp() {
       mode,
       gmail: await gmail.status(),
       settings: { dailyLimit: settings.dailyLimit, scheduleTime: settings.scheduleTime, models: settings.models },
-      columns: COLUMNS.map((col) => ({ ...col, items: rows.filter((r) => col.stages.includes(r.stage)) })),
+      columns: COLUMNS.map((col) => ({ ...col, items: rows.filter((r) => col.stages.includes(r.stage)).map((r) => ({ ...r, status: statusById.get(r.id) })) })),
       skipped: rows.filter((r) => ['skipped', 'suppressed'].includes(r.stage)),
       costs: { today: costs.days.find((d) => d.day === todayInTz()) || { day: todayInTz(), usd: 0, searches: 0, input_tokens: 0, output_tokens: 0 }, total_usd: costs.total_usd, avg_per_company_usd: costs.avg_per_company_usd, mode: costs.mode, usd_to_inr: costs.usd_to_inr, byCompany: costs.byCompany },
       jobs: await recentJobs(8),
@@ -163,6 +174,7 @@ export function createApp() {
       company, mode, gmail: await gmail.status(),
       jobPosts: posts.rows, research: brief.rows[0] || null, contacts: contacts.rows, emails: emails.rows, events: events.rows,
       cost_usd: costs.reduce((a, r) => a + r.usd, 0), usd_to_inr: USD_TO_INR,
+      signature: safeSignature(),
     });
   }));
 
@@ -173,9 +185,7 @@ export function createApp() {
   }));
 
   app.post('/api/companies/:id/process', wrap(async (req, res) => {
-    const id = idParam(req);
-    await query(`UPDATE companies SET attempts=0, last_error=NULL WHERE id=$1`, [id]);
-    res.json({ job: await enqueue('process_company', { companyId: id }) });
+    res.json(await startCompany(idParam(req)));
   }));
 
   app.post('/api/companies/:id/regenerate', wrap(async (req, res) => {
@@ -325,6 +335,8 @@ export function createApp() {
     await logEvent(e.company_id, 'mock_reply', {});
     res.json({ job: await enqueue('sync_gmail', {}) });
   }));
+
+  mountViews(app, { wrap, idParam, COLUMNS });
 
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));
   // eslint-disable-next-line no-unused-vars
