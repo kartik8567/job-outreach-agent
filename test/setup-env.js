@@ -5,6 +5,7 @@ process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://outreach
 process.env.ADMIN_PASSWORD = 'test-password';
 process.env.SESSION_SECRET = 'test-session-secret-0123456789abcdef0123456789';
 process.env.TOKEN_ENC_KEY = '0f'.repeat(32);
+process.env.RESUME_HTML_PATH = new URL('../fixtures/resume-base.html', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 process.env.RESUME_PDF_PATH = new URL('../fixtures/test-resume.pdf', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 process.env.PROFILE_PATH = new URL('../data/profile.example.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 process.env.FROM_EMAIL = 'kartik.example@gmail.com';

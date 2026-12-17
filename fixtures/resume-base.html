@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kartik - Resume</title>
+<style>
+  @page { size: A4; margin: 14mm 15mm 13mm 15mm; }
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 9.8pt; line-height: 1.35; color: #111; margin: 0; }
+  h1 { font-size: 22pt; text-align: center; margin: 0 0 4px; }
+  .contact { text-align: center; font-size: 9pt; margin-bottom: 6px; }
+  h2 { font-size: 11pt; text-transform: uppercase; letter-spacing: .5px; margin: 11px 0 4px; padding-bottom: 2px; border-bottom: 1px solid #333; }
+  p { margin: 0; }
+  ul { margin: 2px 0 4px; padding-left: 18px; }
+  li { margin: 1.5px 0; }
+  .row { display: flex; justify-content: space-between; margin-top: 6px; }
+  .sub { font-style: italic; margin-bottom: 1px; }
+  .stack { font-style: italic; color: #333; }
+</style>
+</head>
+<body>
+
+<h1>Kartik</h1>
+<div class="contact">
+  +91 00000 00000 &nbsp;|&nbsp; kartik.example@gmail.com &nbsp;|&nbsp; linkedin.com/in/kartik-kuhar &nbsp;|&nbsp; github.com/kartik8567<br>
+  City, India
+</div>
+
+<h2>Summary</h2>
+<p>Full-stack developer who has built and shipped web apps that sales, marketing and operations teams use every day. I work mostly with Node.js, TypeScript, React/Next.js, Python and PostgreSQL, and I have built LLM features, WhatsApp and payment integrations, and Dockerised services ready for the cloud.</p>
+
+<h2>Skills</h2>
+<ul>
+  <li><b>Languages:</b> JavaScript, TypeScript, Python, SQL, C++</li>
+  <li><b>Backend:</b> Node.js, Express, FastAPI, Flask, PHP, REST APIs, webhooks, microservices, background jobs and queues, Redis caching, JWT/OAuth/OTP authentication</li>
+  <li><b>Frontend:</b> React, Next.js, HTML, CSS, Tailwind CSS, Progressive Web Apps</li>
+  <li><b>Databases:</b> PostgreSQL, MySQL, MongoDB, Redis, schema design, indexing, transactions</li>
+  <li><b>Cloud and DevOps:</b> AWS (EC2, S3, ECS, RDS, Lambda), Google Cloud, Docker, Kubernetes (basics), GitHub Actions CI/CD, Nginx, Linux</li>
+  <li><b>AI:</b> Claude and OpenAI APIs, RAG, vector search (pgvector), AI agents and tool calling, prompt engineering, TensorFlow, scikit-learn, OpenCV</li>
+  <li><b>CS Fundamentals:</b> Data Structures and Algorithms, OOP, DBMS, Operating Systems, Computer Networks, System Design</li>
+  <li><b>Tools:</b> Git, GitHub, Postman, Jira, Agile/Scrum, WhatsApp Business API, Meta Graph API, Razorpay</li>
+</ul>
+
+<h2>Experience</h2>
+
+<div class="row"><b>360 Digital Transformation</b><b>Jul 2026 - Dec 2026</b></div>
+<div class="sub">Full-Stack Developer</div>
+<ul>
+  <li>Built a RAG-based AI chatbot for the company website using the Claude API. It retrieves answers from a knowledge base of 5,000+ text chunks, shows course cards, takes callback requests and saves leads. It replaced a paid chat tool we were using before.</li>
+  <li>Built Sales Desk, a mobile-first CRM app for the sales team. It ranks each day's calls by priority, logs calls and recordings, drafts WhatsApp replies with AI, sends push notifications and emails a report to the manager every night.</li>
+  <li>Integrated the WhatsApp Business Cloud API: a shared team inbox, a dashboard, webhooks for incoming messages, template messages and automatic opt-out when someone replies STOP.</li>
+  <li>Built a lead pipeline that collects leads from website forms, Meta ads, the chatbot and webinars into one database, removes duplicates (1,832 records down to 903 real people) and builds the daily call list every 15 minutes.</li>
+  <li>Set up automated email and WhatsApp follow-ups with open and click tracking, weekly message limits, and bounce and unsubscribe checks before every send.</li>
+  <li>Built a prototype video platform in Next.js and PHP so students can watch class recordings without downloading or sharing them: OTP login, signed play tokens, AES-128 encrypted HLS streaming and a watermark.</li>
+  <li>Also built a Razorpay checkout integration, a class reminder and cancellation system, a certificate generator using headless Chrome, and Google Cloud labs for a university workshop.</li>
+</ul>
+
+<div class="row"><b>DeepThought CultureTech Ventures</b><b>Jan 2026 - Jun 2026</b></div>
+<div class="sub">Software and Automation Engineer Intern, Hyderabad (Remote)</div>
+<ul>
+  <li>Built an internal platform with a ticketing system for the whole company, so teams stopped tracking work by hand.</li>
+  <li>Built an AI content automation pipeline that cut production time from days to seconds and did the work of 4 full-time interns.</li>
+  <li>Wrote lead-generation scrapers for about 558 DSIR-recognised SMEs, with circuit breakers and session handling.</li>
+  <li>Automated CRM workflows, which cut manual data entry by 80%.</li>
+  <li>Designed LWIS (LinkedIn Weekly Intelligence System), an automated pipeline that sends a weekly competitor report.</li>
+</ul>
+
+<div class="row"><b>BTech Wallah</b><b>Aug 2024 - Sep 2024</b></div>
+<div class="sub">Machine Learning Engineer Trainee</div>
+<ul>
+  <li>Training in supervised and unsupervised learning, CNNs and deploying ML models.</li>
+</ul>
+
+<h2>Projects</h2>
+
+<div class="row"><span><b>Sales Desk CRM</b> &nbsp;<span class="stack">Node.js, Express, PostgreSQL, Docker, AWS S3</span></span></div>
+<ul>
+  <li>Moved the Sales Desk app to a production backend: Express API with role-based login, PostgreSQL with migrations, a separate worker for scheduled jobs, recordings stored on S3, Docker and GitHub Actions CI. Can be deployed on AWS ECS and RDS.</li>
+</ul>
+
+<div class="row"><span><b>RAG AI Chatbot</b> &nbsp;<span class="stack">Node.js, PostgreSQL, pgvector, Claude API, Docker</span></span></div>
+<ul>
+  <li>Retrieval-augmented chatbot with hybrid search (BM25 keyword search plus vector embeddings in pgvector, merged with reciprocal rank fusion), answers that cite their sources, tool calling, streaming replies, rate limiting and an evaluation script that measures retrieval accuracy.</li>
+</ul>
+
+<div class="row"><span><b>Lead Engine and WhatsApp Inbox</b> &nbsp;<span class="stack">Node.js, PostgreSQL, WhatsApp Cloud API, Docker</span></span></div>
+<ul>
+  <li>Lead collection from many sources with duplicate-safe webhooks, de-duplication and follow-up drips, plus a team WhatsApp inbox with verified webhooks, delivery status and a retrying send queue.</li>
+</ul>
+
+<div class="row"><span><b>BlazeEye, Fire Detection</b> &nbsp;<span class="stack">Python, OpenCV</span></span></div>
+<ul>
+  <li>Detects fire in open fields in real time using edge analysis, motion and colour thresholds, and sends an alert early.</li>
+</ul>
+
+<div class="row"><span><b>SignalMind, Traffic Management</b> &nbsp;<span class="stack">YOLOv5, OpenCV</span></span></div>
+<ul>
+  <li>Detects vehicles from camera feeds and adjusts traffic signal timings to reduce congestion.</li>
+</ul>
+
+<h2>Education</h2>
+<div class="row" style="margin-top:2px"><b>Shri Vishwakarma Skill University</b><b>2022 - 2026</b></div>
+<div class="row" style="margin-top:0"><span>B.Tech in Computer Science (AI/ML)</span><span>CGPA: 7.50</span></div>
+<p>12th CBSE (Science): 74.4% &nbsp;|&nbsp; 10th CBSE: 84.4%</p>
+
+<h2>Achievements and Leadership</h2>
+<ul>
+  <li>State Runner-Up, All India Skill Level Competition (Cyber Security). Participant, NSUET AI Hackathon.</li>
+  <li>Club Head, SVSU Tech Club. Organised Projects Mela, a university-wide project showcase with an external industry judge panel.</li>
+</ul>
+
+</body>
+</html>

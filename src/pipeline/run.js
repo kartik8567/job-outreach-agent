@@ -8,11 +8,19 @@ import { researchCompany } from './research.js';
 import { findContact } from './contact.js';
 import { writeEmail } from './writer.js';
 import { autoDraftReady } from './drafts.js';
+import { buildTailoredResume } from '../resume/service.js';
 import { syncGmail, prepareFollowups } from './tracker.js';
 
 const MAX_ATTEMPTS = 3;
 
 // Moves one company forward until it is "email_ready" (or stops at no_contact / suppressed).
+// The tailored resume is ready before Kartik reviews the email. A rendering problem never blocks the
+// pipeline: the base resume is attached instead and the error is shown on the review screen.
+async function tailorQuietly(companyId) {
+  if (!(await getSettings()).tailorResume) return;
+  try { await buildTailoredResume(companyId); } catch (err) { await logEvent(companyId, 'resume_error', { error: err.message }); }
+}
+
 // A per-company lock stops two processes (worker and CLI) from researching the same company at once.
 export async function processCompany(companyId) {
   return withLock(`company:${companyId}`, () => advance(companyId), { ttlSeconds: 1200, onBusy: () => 'busy' });
@@ -25,7 +33,10 @@ async function advance(companyId) {
     try {
       if (c.stage === 'found') await researchCompany(c.id);
       else if (c.stage === 'researched') await findContact(c.id);
-      else if (c.stage === 'contact_found') await writeEmail(c.id, { force: true });
+      else if (c.stage === 'contact_found') {
+        await writeEmail(c.id, { force: true });
+        await tailorQuietly(c.id);
+      }
       else return c.stage;
     } catch (err) {
       await query('UPDATE companies SET attempts=attempts+1, last_error=$2, updated_at=now() WHERE id=$1', [c.id, err.message.slice(0, 500)]);

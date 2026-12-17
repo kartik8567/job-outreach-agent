@@ -50,7 +50,8 @@ test('without Gmail connected the draft button falls back to a .eml export', asy
   assert.equal(filename, 'tiffinbox-labs-outreach.eml');
   assert.match(raw, /^X-Unsent: 1$/m);
   assert.match(raw, /^To: jobs@tiffinbox\.example$/m);
-  assert.match(raw, /Content-Disposition: attachment; filename="test-resume\.pdf"/);
+  // Tailoring is on by default: the attachment is the resume tailored to this job post.
+  assert.match(raw, /Content-Disposition: attachment; filename="Kartik_Resume_Tiffinbox_Labs\.pdf"/);
   assert.match(raw, /^Subject: =\?UTF-8\?B\?/m, 'en dash subject is RFC 2047 encoded');
   assert.equal((await email()).status, 'ready');
 });

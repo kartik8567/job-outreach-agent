@@ -60,7 +60,7 @@ export async function withLock(name, fn, { ttlSeconds = 1200, onBusy = () => nul
 }
 
 // ---- settings (DB overrides env defaults)
-export const SETTING_KEYS = ['dailyLimit', 'targetRoles', 'locations', 'models', 'scheduleTime', 'followupDays'];
+export const SETTING_KEYS = ['dailyLimit', 'targetRoles', 'locations', 'models', 'scheduleTime', 'followupDays', 'tailorResume', 'dailyBudgetUsd', 'monthlyBudgetUsd'];
 
 export async function getSettings() {
   const { rows } = await query('SELECT key, value FROM settings');
@@ -95,6 +95,14 @@ export async function saveSettings(patch) {
   if (patch.scheduleTime != null) {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(patch.scheduleTime)) throw new Error('Schedule time must be HH:MM');
     clean.scheduleTime = patch.scheduleTime;
+  }
+  if (patch.tailorResume != null) clean.tailorResume = patch.tailorResume === true || patch.tailorResume === 'true';
+  for (const k of ['dailyBudgetUsd', 'monthlyBudgetUsd']) {
+    if (patch[k] != null) {
+      const n = Number(patch[k]);
+      if (!Number.isFinite(n) || n < 0 || n > 1000) throw new Error('Budgets must be between $0 and $1000');
+      clean[k] = Math.round(n * 100) / 100;
+    }
   }
   for (const k of ['targetRoles', 'locations']) {
     if (patch[k] != null) {

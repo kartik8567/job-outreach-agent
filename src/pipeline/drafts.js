@@ -7,6 +7,7 @@ import { config } from '../config.js';
 import { providers } from '../providers/index.js';
 import { buildMime } from '../lib/mime.js';
 import { isSuppressed, setStage, logEvent } from '../lib/store.js';
+import { attachmentFor } from '../resume/service.js';
 
 export class GmailNotConnectedError extends Error {}
 
@@ -42,7 +43,7 @@ export async function createGmailDraft(emailId) {
     inReplyTo = parent?.rfc_message_id || null;
   }
   const out = await gmail.createDraft({
-    to: e.to_email, subject: e.subject, body: e.body, attachment: e.kind === 'initial' ? loadResume() : null,
+    to: e.to_email, subject: e.subject, body: e.body, attachment: e.kind === 'initial' ? await attachmentFor(e.company_id) : null,
     threadId, inReplyTo, fromEmail: status.email || config.fromEmail, fromName: config.fromName,
   });
   await query(
@@ -59,12 +60,12 @@ export async function createGmailDraft(emailId) {
 export async function exportEml(emailId) {
   const e = await loadEmail(emailId);
   let attachment = null;
-  try { attachment = e.kind === 'initial' ? loadResume() : null; } catch { attachment = null; }
+  try { attachment = e.kind === 'initial' ? await attachmentFor(e.company_id) : null; } catch { attachment = null; }
   const raw = buildMime({
     fromName: config.fromName, fromEmail: config.fromEmail, to: e.to_email, subject: e.subject, body: e.body,
     attachment, unsent: true,
   });
-  await logEvent(e.company_id, 'eml_exported', { email_id: emailId, with_resume: !!attachment });
+  await logEvent(e.company_id, 'eml_exported', { email_id: emailId, with_resume: !!attachment, resume: attachment?.filename || null });
   const safe = e.company_name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
   return { filename: `${safe || 'email'}-outreach.eml`, raw };
 }

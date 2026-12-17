@@ -42,6 +42,11 @@ export const config = {
     dailyLimit: int(env.DAILY_LIMIT, 5),
     scheduleTime: env.SCHEDULE_TIME || '09:00',
     followupDays: int(env.FOLLOWUP_DAYS, 6),
+    // Attach a resume tailored to each job post (reordered and selected from the base resume only).
+    tailorResume: env.TAILOR_RESUME !== '0',
+    // Spend guide rails shown on the dashboard (USD). The monthly figure defaults to the prepaid credit.
+    dailyBudgetUsd: Number(env.DAILY_BUDGET_USD || 0.3),
+    monthlyBudgetUsd: Number(env.MONTHLY_BUDGET_USD || 9),
     models: {
       discover: env.MODEL_DISCOVER || HAIKU,
       research: env.MODEL_RESEARCH || HAIKU,
