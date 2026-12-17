@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pipeline - Job Outreach</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a href="/" class="brand">Job Outreach</a>
+  <nav><a href="/" aria-current="page">Pipeline</a><a href="/settings">Settings</a></nav>
+  <div class="status" id="status"></div>
+  <button id="logout" class="link">Sign out</button>
+</header>
+<main>
+  <section class="toolbar">
+    <div class="stats" id="stats"></div>
+    <div class="actions">
+      <label class="inline">Companies <input id="limit" type="number" min="1" max="50" value="5"></label>
+      <button id="run" class="primary">Run pipeline now</button>
+      <button id="discover">Discover only</button>
+      <button id="sync">Sync Gmail</button>
+      <button id="addToggle">Add company</button>
+    </div>
+  </section>
+  <p id="flash" class="flash" role="status"></p>
+  <form id="addForm" class="card add-form" hidden>
+    <h2>Add a company</h2>
+    <div class="grid2">
+      <label>Name <input name="name" required></label>
+      <label>Website <input name="website" placeholder="https://company.com" required></label>
+      <label>Job post URL (optional) <input name="jobUrl" type="url"></label>
+      <label>Job title (optional) <input name="jobTitle"></label>
+    </div>
+    <label class="check"><input type="checkbox" name="process" checked> Research it and write the email now</label>
+    <button class="primary" type="submit">Add</button>
+  </form>
+  <div class="board" id="board"></div>
+  <details class="card" id="skippedBox">
+    <summary>Skipped and suppressed (<span id="skippedCount">0</span>)</summary>
+    <ul id="skipped" class="plain"></ul>
+  </details>
+  <details class="card">
+    <summary>Recent jobs</summary>
+    <table class="jobs"><thead><tr><th>#</th><th>Type</th><th>Status</th><th>When</th><th>Error</th></tr></thead><tbody id="jobs"></tbody></table>
+  </details>
+</main>
+<script src="/assets/app.js"></script>
+<script src="/assets/board.js"></script>
+</body>
+</html>

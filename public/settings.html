@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings - Job Outreach</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a href="/" class="brand">Job Outreach</a>
+  <nav><a href="/">Pipeline</a><a href="/settings" aria-current="page">Settings</a></nav>
+  <div class="status" id="status"></div>
+  <button id="logout" class="link">Sign out</button>
+</header>
+<main class="settings">
+  <p id="flash" class="flash" role="status"></p>
+  <section class="card">
+    <h2>Gmail</h2>
+    <div id="gmail"></div>
+  </section>
+  <form id="settingsForm" class="card stack">
+    <h2>Pipeline</h2>
+    <div class="grid2">
+      <label>Companies per day (daily limit) <input name="dailyLimit" type="number" min="0" max="50"></label>
+      <label>Daily run time (Asia/Kolkata) <input name="scheduleTime" pattern="[0-2][0-9]:[0-5][0-9]"></label>
+      <label>Follow-up after (days without reply) <input name="followupDays" type="number" min="2" max="30"></label>
+    </div>
+    <label>Target roles (one per line) <textarea name="targetRoles" rows="5"></textarea></label>
+    <label>Locations (one per line) <textarea name="locations" rows="5"></textarea></label>
+    <h2>Models</h2>
+    <div class="presets" id="presets"></div>
+    <div class="grid2">
+      <label>Discover <input name="m_discover"></label>
+      <label>Research + contact <input name="m_research"></label>
+      <label>Email writer <input name="m_writer"></label>
+      <label>Checker <input name="m_checker"></label>
+    </div>
+    <p class="muted" id="priceNote"></p>
+    <button class="primary" type="submit">Save settings</button>
+  </form>
+  <section class="card">
+    <h2>Spend</h2>
+    <div id="costs"></div>
+  </section>
+  <section class="card">
+    <h2>Suppression list</h2>
+    <p class="muted">These domains are never drafted to again. Replies that say "not interested", "no openings", "unsubscribe" or "stop" add the domain automatically.</p>
+    <form id="suppForm" class="inline-form"><input name="domain" placeholder="company.com" required><input name="reason" placeholder="Reason (optional)"><button type="submit">Add</button></form>
+    <ul id="supp" class="plain"></ul>
+  </section>
+</main>
+<script src="/assets/app.js"></script>
+<script src="/assets/settings.js"></script>
+</body>
+</html>

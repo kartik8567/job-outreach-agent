@@ -1,0 +1,326 @@
+// Express app: dashboard pages + JSON API. All scraped text is rendered client-side with textContent.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { config, MODEL_PRESETS } from '../config.js';
+import { query } from '../db/pool.js';
+import { providers } from '../providers/index.js';
+import { getSettings, saveSettings, setStage, logEvent, suppress } from '../lib/store.js';
+import { normalizeDomain } from '../lib/domain.js';
+import { costUsd, USD_TO_INR, PRICES, WEB_SEARCH_USD } from '../lib/pricing.js';
+import { enqueue, recentJobs } from '../jobs/queue.js';
+import { addCompanyManually } from '../pipeline/discover.js';
+import { writeEmail, saveEditedEmail } from '../pipeline/writer.js';
+import { createGmailDraft, exportEml, GmailNotConnectedError } from '../pipeline/drafts.js';
+import { initAuth, login, logout, requireAuth, sessionOf } from './auth.js';
+import { startAuth, finishAuth, oauthConfigured } from '../providers/gmail/google.js';
+import { log } from '../lib/log.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC = path.resolve(here, '../../public');
+
+export const COLUMNS = [
+  { key: 'found', title: 'Found', stages: ['found'] },
+  { key: 'researched', title: 'Researched', stages: ['researched'] },
+  { key: 'contact', title: 'Contact found', stages: ['contact_found', 'no_contact'] },
+  { key: 'ready', title: 'Email ready', stages: ['email_ready'] },
+  { key: 'drafted', title: 'Draft in Gmail', stages: ['drafted'] },
+  { key: 'sent', title: 'Sent', stages: ['sent'] },
+  { key: 'done', title: 'Replied / Interview / Rejected', stages: ['replied', 'interview', 'rejected'] },
+];
+
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const idParam = (req) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw Object.assign(new Error('Bad id'), { status: 400 });
+  return id;
+};
+
+async function costRows(where = '', params = []) {
+  const { rows } = await query(
+    `SELECT company_id, model, (created_at AT TIME ZONE $1)::date AS day,
+       SUM(input_tokens)::bigint AS input_tokens, SUM(output_tokens)::bigint AS output_tokens,
+       SUM(cache_read_tokens)::bigint AS cache_read_tokens, SUM(web_searches)::bigint AS web_searches, SUM(web_fetches)::bigint AS web_fetches
+     FROM api_usage ${where} GROUP BY 1,2,3`,
+    [config.tz, ...params],
+  );
+  return rows.map((r) => ({ ...r, usd: costUsd(r) }));
+}
+
+export async function costSummary() {
+  const rows = await costRows();
+  const byDay = new Map();
+  const byCompany = new Map();
+  let total = 0;
+  for (const r of rows) {
+    total += r.usd;
+    const d = r.day.toISOString().slice(0, 10);
+    const day = byDay.get(d) || { day: d, usd: 0, searches: 0, input_tokens: 0, output_tokens: 0 };
+    day.usd += r.usd; day.searches += r.web_searches; day.input_tokens += r.input_tokens; day.output_tokens += r.output_tokens;
+    byDay.set(d, day);
+    if (r.company_id) byCompany.set(r.company_id, (byCompany.get(r.company_id) || 0) + r.usd);
+  }
+  const companies = [...byCompany.values()];
+  return {
+    mode: config.mockMode ? 'simulated (mock mode: typical token counts, no real calls)' : 'actual (from API usage)',
+    usd_to_inr: USD_TO_INR,
+    total_usd: total,
+    avg_per_company_usd: companies.length ? companies.reduce((a, b) => a + b, 0) / companies.length : 0,
+    days: [...byDay.values()].sort((a, b) => b.day.localeCompare(a.day)).slice(0, 14),
+    byCompany: Object.fromEntries(byCompany),
+    prices: { models: PRICES, web_search_usd: WEB_SEARCH_USD },
+  };
+}
+
+export function createApp() {
+  initAuth();
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', false);
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    next();
+  });
+  app.use(express.json({ limit: '200kb' }));
+
+  app.get('/healthz', wrap(async (_req, res) => {
+    await query('SELECT 1');
+    res.json({ ok: true, mock: config.mockMode });
+  }));
+
+  // ---- public: login page + static assets
+  app.get('/login', (req, res) => (sessionOf(req) ? res.redirect('/') : res.sendFile(path.join(PUBLIC, 'login.html'))));
+  app.post('/api/login', login);
+  app.post('/api/logout', logout);
+  app.use('/assets', express.static(path.join(PUBLIC, 'assets'), { maxAge: '1h' }));
+
+  // ---- Gmail OAuth callback: protected by the one-time state + PKCE verifier (cookie may be on another host name)
+  app.get('/oauth/google/callback', wrap(async (req, res) => {
+    if (req.query.error) return res.status(400).send(`Google sign-in was cancelled: ${String(req.query.error).replace(/[<>&]/g, '')}`);
+    const email = await finishAuth({ code: String(req.query.code || ''), state: String(req.query.state || '') });
+    log.info('gmail connected', { email });
+    res.redirect(`${config.publicBaseUrl}/settings?gmail=connected`);
+  }));
+
+  // ---- everything below needs a session
+  app.use(requireAuth);
+  app.get('/', (_req, res) => res.sendFile(path.join(PUBLIC, 'index.html')));
+  app.get('/company/:id', (_req, res) => res.sendFile(path.join(PUBLIC, 'company.html')));
+  app.get('/settings', (_req, res) => res.sendFile(path.join(PUBLIC, 'settings.html')));
+
+  app.get('/oauth/google/start', wrap(async (_req, res) => {
+    if (config.mockMode) return res.redirect('/settings?gmail=mock');
+    if (!oauthConfigured()) return res.status(400).send('Set GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and TOKEN_ENC_KEY first (docs/GMAIL_SETUP.md).');
+    res.redirect(startAuth());
+  }));
+
+  app.get('/api/board', wrap(async (_req, res) => {
+    const { rows } = await query(
+      `SELECT c.id, c.name, c.domain, c.stage, c.careers_url, c.last_error, c.attempts, c.updated_at, c.source,
+         (SELECT title FROM job_posts j WHERE j.company_id=c.id ORDER BY created_at LIMIT 1) AS job_title,
+         (SELECT email FROM contacts k WHERE k.company_id=c.id AND k.is_primary) AS contact_email,
+         e.needs_review, e.status AS email_status, e.sent_at, e.replied_at,
+         (SELECT status FROM emails f WHERE f.company_id=c.id AND f.kind='followup') AS followup_status
+       FROM companies c LEFT JOIN emails e ON e.company_id=c.id AND e.kind='initial'
+       ORDER BY c.updated_at DESC`,
+    );
+    const { gmail, mode } = await providers();
+    const costs = await costSummary();
+    const settings = await getSettings();
+    res.json({
+      mode,
+      gmail: await gmail.status(),
+      settings: { dailyLimit: settings.dailyLimit, scheduleTime: settings.scheduleTime, models: settings.models },
+      columns: COLUMNS.map((col) => ({ ...col, items: rows.filter((r) => col.stages.includes(r.stage)) })),
+      skipped: rows.filter((r) => ['skipped', 'suppressed'].includes(r.stage)),
+      costs: { today: costs.days[0] || null, total_usd: costs.total_usd, avg_per_company_usd: costs.avg_per_company_usd, mode: costs.mode, usd_to_inr: costs.usd_to_inr, byCompany: costs.byCompany },
+      jobs: await recentJobs(8),
+    });
+  }));
+
+  app.get('/api/costs', wrap(async (_req, res) => res.json(await costSummary())));
+
+  app.get('/api/companies/:id', wrap(async (req, res) => {
+    const id = idParam(req);
+    const { rows: [company] } = await query('SELECT * FROM companies WHERE id=$1', [id]);
+    if (!company) return res.status(404).json({ error: 'Not found' });
+    const [posts, brief, contacts, emails, events, costs] = await Promise.all([
+      query('SELECT id, url, title, location, source, match_reason, posted_at FROM job_posts WHERE company_id=$1 ORDER BY created_at', [id]),
+      query('SELECT brief, sources, dropped, model, updated_at FROM research_briefs WHERE company_id=$1', [id]),
+      query('SELECT * FROM contacts WHERE company_id=$1 ORDER BY is_primary DESC, score DESC', [id]),
+      query('SELECT * FROM emails WHERE company_id=$1 ORDER BY id', [id]),
+      query('SELECT kind, detail, created_at FROM events WHERE company_id=$1 ORDER BY id DESC LIMIT 60', [id]),
+      costRows('WHERE company_id=$2', [id]),
+    ]);
+    const { mode, gmail } = await providers();
+    res.json({
+      company, mode, gmail: await gmail.status(),
+      jobPosts: posts.rows, research: brief.rows[0] || null, contacts: contacts.rows, emails: emails.rows, events: events.rows,
+      cost_usd: costs.reduce((a, r) => a + r.usd, 0), usd_to_inr: USD_TO_INR,
+    });
+  }));
+
+  app.post('/api/companies', wrap(async (req, res) => {
+    const c = await addCompanyManually(req.body || {});
+    if (req.body?.process) await enqueue('process_company', { companyId: c.id });
+    res.status(201).json({ id: c.id, created: c.created });
+  }));
+
+  app.post('/api/companies/:id/process', wrap(async (req, res) => {
+    const id = idParam(req);
+    await query(`UPDATE companies SET attempts=0, last_error=NULL WHERE id=$1`, [id]);
+    res.json({ job: await enqueue('process_company', { companyId: id }) });
+  }));
+
+  app.post('/api/companies/:id/regenerate', wrap(async (req, res) => {
+    const email = await writeEmail(idParam(req), { force: true });
+    res.json({ email });
+  }));
+
+  app.post('/api/companies/:id/contact', wrap(async (req, res) => {
+    const id = idParam(req);
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const sourceUrl = String(req.body?.source_url || '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) throw Object.assign(new Error('Enter a valid email'), { status: 400 });
+    if (!/^https?:\/\//i.test(sourceUrl)) throw Object.assign(new Error('Add the public page where this address is published'), { status: 400 });
+    await query('UPDATE contacts SET is_primary=false WHERE company_id=$1', [id]);
+    await query(
+      `INSERT INTO contacts(company_id, email, name, role, source_url, source_kind, score, is_primary) VALUES ($1,$2,$3,$4,$5,'added_by_kartik',99,true)
+       ON CONFLICT (company_id, email) DO UPDATE SET is_primary=true, source_url=EXCLUDED.source_url, name=COALESCE(EXCLUDED.name, contacts.name)`,
+      [id, email, req.body?.name || null, req.body?.role || null, sourceUrl],
+    );
+    const { rows: [c] } = await query('SELECT stage FROM companies WHERE id=$1', [id]);
+    if (['no_contact', 'researched'].includes(c.stage)) await setStage(id, 'contact_found', { email, source_url: sourceUrl, by: 'kartik' });
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/companies/:id/skip', wrap(async (req, res) => {
+    const id = idParam(req);
+    await setStage(id, 'skipped', { by: 'kartik' });
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/companies/:id/unskip', wrap(async (req, res) => {
+    const id = idParam(req);
+    const { rows: [c] } = await query('SELECT domain FROM companies WHERE id=$1', [id]);
+    const { rowCount } = await query('SELECT 1 FROM suppression WHERE domain=$1', [c.domain]);
+    if (rowCount) throw Object.assign(new Error('Domain is suppressed; remove it from the suppression list first'), { status: 409 });
+    const { rows: [e] } = await query(`SELECT status FROM emails WHERE company_id=$1 AND kind='initial'`, [id]);
+    const { rows: [b] } = await query('SELECT 1 AS x FROM research_briefs WHERE company_id=$1', [id]);
+    const stage = e ? { ready: 'email_ready', drafted: 'drafted', sent: 'sent', replied: 'replied' }[e.status] : b ? 'researched' : 'found';
+    await query('UPDATE companies SET attempts=0, last_error=NULL WHERE id=$1', [id]);
+    await setStage(id, stage, { by: 'kartik', action: 'unskip' });
+    res.json({ ok: true, stage });
+  }));
+
+  app.post('/api/companies/:id/outcome', wrap(async (req, res) => {
+    const id = idParam(req);
+    const outcome = req.body?.outcome;
+    if (!['interview', 'rejected'].includes(outcome)) throw Object.assign(new Error('outcome must be interview or rejected'), { status: 400 });
+    await setStage(id, outcome, { by: 'kartik' });
+    res.json({ ok: true });
+  }));
+
+  app.put('/api/emails/:id', wrap(async (req, res) => {
+    const subject = String(req.body?.subject || '').trim();
+    const body = String(req.body?.body || '').trim();
+    if (!subject || !body) throw Object.assign(new Error('Subject and body are required'), { status: 400 });
+    res.json({ email: await saveEditedEmail(idParam(req), { subject, body }) });
+  }));
+
+  app.post('/api/emails/:id/draft', wrap(async (req, res) => {
+    const id = idParam(req);
+    try {
+      const out = await createGmailDraft(id);
+      res.json({ ok: true, draft: out });
+    } catch (err) {
+      if (err instanceof GmailNotConnectedError) return res.json({ ok: false, fallback: 'eml', url: `/api/emails/${id}/eml` });
+      throw err;
+    }
+  }));
+
+  app.get('/api/emails/:id/eml', wrap(async (req, res) => {
+    const { filename, raw } = await exportEml(idParam(req));
+    res.setHeader('Content-Type', 'message/rfc822');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(raw);
+  }));
+
+  app.get('/api/settings', wrap(async (_req, res) => {
+    const { gmail, mode } = await providers();
+    res.json({
+      settings: await getSettings(), presets: MODEL_PRESETS, mode, gmail: await gmail.status(),
+      gmailConfigured: oauthConfigured(), fromEmail: config.fromEmail, resumePdfPath: config.resumePdfPath,
+      limits: config.limits, prices: PRICES, webSearchUsd: WEB_SEARCH_USD, usdToInr: USD_TO_INR,
+    });
+  }));
+
+  app.put('/api/settings', wrap(async (req, res) => {
+    try {
+      res.json({ settings: await saveSettings(req.body || {}) });
+    } catch (err) {
+      throw Object.assign(err, { status: 400 });
+    }
+  }));
+
+  app.post('/api/gmail/disconnect', wrap(async (_req, res) => {
+    const { gmail } = await providers();
+    await gmail.disconnect();
+    res.json({ ok: true });
+  }));
+
+  app.get('/api/suppression', wrap(async (_req, res) => {
+    res.json({ items: (await query('SELECT * FROM suppression ORDER BY created_at DESC')).rows });
+  }));
+  app.post('/api/suppression', wrap(async (req, res) => {
+    const d = normalizeDomain(req.body?.domain || '');
+    if (!d) throw Object.assign(new Error('Enter a domain'), { status: 400 });
+    await suppress(d, String(req.body?.reason || 'Added by Kartik').slice(0, 200));
+    res.json({ ok: true, domain: d });
+  }));
+  app.delete('/api/suppression/:domain', wrap(async (req, res) => {
+    await query('DELETE FROM suppression WHERE domain=$1', [normalizeDomain(req.params.domain)]);
+    res.json({ ok: true });
+  }));
+
+  app.post('/api/run', wrap(async (req, res) => {
+    const type = req.body?.type;
+    if (!['pipeline', 'discover', 'sync_gmail'].includes(type)) throw Object.assign(new Error('Unknown run type'), { status: 400 });
+    const limit = req.body?.limit != null ? Number(req.body.limit) : undefined;
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 0 || limit > 50)) throw Object.assign(new Error('limit must be 0-50'), { status: 400 });
+    res.json({ job: await enqueue(type, { limit }) });
+  }));
+
+  // ---- mock-only helpers so the demo can show the Sent / Replied / follow-up flow without real Gmail
+  app.post('/api/mock/emails/:id/simulate-send', wrap(async (req, res) => {
+    if (!config.mockMode) return res.status(404).json({ error: 'Mock mode only' });
+    const { gmail } = await providers();
+    const { rows: [e] } = await query('SELECT * FROM emails WHERE id=$1', [idParam(req)]);
+    if (!e?.gmail_draft_id || e.status !== 'drafted') throw Object.assign(new Error('No draft to send'), { status: 400 });
+    const daysAgo = Math.max(0, Math.min(30, Number(req.body?.daysAgo || 0)));
+    await gmail.simulateSend(e.gmail_draft_id, new Date(Date.now() - daysAgo * 86400_000));
+    await logEvent(e.company_id, 'mock_send', { daysAgo });
+    res.json({ job: await enqueue('sync_gmail', {}) });
+  }));
+  app.post('/api/mock/emails/:id/simulate-reply', wrap(async (req, res) => {
+    if (!config.mockMode) return res.status(404).json({ error: 'Mock mode only' });
+    const { gmail } = await providers();
+    const { rows: [e] } = await query('SELECT * FROM emails WHERE id=$1', [idParam(req)]);
+    if (!e?.gmail_thread_id || e.status !== 'sent') throw Object.assign(new Error('Send the email first'), { status: 400 });
+    await gmail.simulateReply(e.gmail_thread_id, { from: e.to_email, text: String(req.body?.text || 'Thanks Kartik, can we talk on Friday?').slice(0, 2000) });
+    await logEvent(e.company_id, 'mock_reply', {});
+    res.json({ job: await enqueue('sync_gmail', {}) });
+  }));
+
+  app.use((req, res) => res.status(404).json({ error: 'Not found' }));
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => {
+    const status = err.status || 500;
+    if (status >= 500) log.error('request failed', { error: err.message });
+    res.status(status).json({ error: status >= 500 && !config.mockMode ? `Server error: ${err.message}` : err.message });
+  });
+  return app;
+}
