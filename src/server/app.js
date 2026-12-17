@@ -108,7 +108,7 @@ export function createApp() {
     res.type('application/javascript');
     res.sendFile(path.resolve(here, '../pipeline/rules.js'));
   });
-  app.use('/assets', express.static(path.join(PUBLIC, 'assets'), { maxAge: '1h' }));
+  app.use('/assets', express.static(path.join(PUBLIC, 'assets'), { maxAge: 0, setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
 
   // ---- Gmail OAuth callback: protected by the one-time state + PKCE verifier (cookie may be on another host name)
   app.get('/oauth/google/callback', wrap(async (req, res) => {
