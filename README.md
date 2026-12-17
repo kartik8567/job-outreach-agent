@@ -98,6 +98,8 @@ npm run pipeline -- --limit 3     # discover + research/contact/write 3 companie
 npm run pipeline -- --limit 3 --no-discover
 npm run discover
 npm run sync-gmail
+npm run repair-domains                 # fix companies stored with a job-board domain (free, no API calls)
+npm run retry-contact -- --company 25  # look for a contact again from the stored brief, then write
 npm run build-profile             # re-parse the resume HTML into data/profile.json
 npm test                          # needs: docker compose up -d postgres
 ```
@@ -125,7 +127,7 @@ Prices are Anthropic's published first-party API prices (checked 2026-11-03):
 
 INR figures use 88 INR per USD.
 
-Cost guards: at most 3 searches per company (`MAX_SEARCHES_PER_COMPANY`) and at most 6 web fetches of about 6,000 tokens each (`WEB_FETCH_MAX_CONTENT_TOKENS`). The agent's own crawler reads the company site for free. Page excerpts sent to the model are capped at about 30,000 characters.
+Cost guards: at most 3 searches per company (`MAX_SEARCHES_PER_COMPANY`) and at most 6 page reads per company (`MAX_FETCHES_PER_COMPANY`; the free crawler's reads count first, Claude's web fetches of about 6,000 tokens each get the rest). Discovery gets 3 web searches per day (`DISCOVER_MAX_SEARCHES`). All budgets are counted from the recorded usage, so a retry or a second run never pays twice; notes from a failed attempt are reused. A per-company lock stops the worker and the CLI from researching the same company at once. Extraction calls run with thinking off and capped output on Haiku. Page excerpts sent to the model are capped at about 30,000 characters.
 
 Typical tokens per call (rough):
 
@@ -155,6 +157,9 @@ Web search is about 80% of the bill (18 searches a day is $0.18). Token costs on
 To switch models, use the Settings page ("All Haiku 5.5" or "Sonnet 5.5 for writing + checking"), or set `MODEL_DISCOVER`, `MODEL_RESEARCH`, `MODEL_WRITER` and `MODEL_CHECKER`. Sonnet 5.5 requests use the server-side refusal fallback (`fallbacks: "default"`). Haiku 5.5 has no server-side fallback, so a refused Haiku request fails, and the company is retried on the next run.
 
 ## Safety rules
+
+- **Real company domains only.** Job boards, aggregators and ATS hosts (weekday.works, naukri, cutshort, lever.co ...) are never used as a company's domain. A post found through one is resolved to the company's own site for free (website in the post, a known company, the seed list, or a link on the post page); otherwise it waits as "Website not verified" in the Found column until you set the website on the company page.
+- **Contacts seen only in search** (for example an address shown in a LinkedIn result) are accepted only if they are on the company's own domain, are marked "seen in a public search result", and rank below anything read on the company's own site. LinkedIn is never fetched.
 
 * **Drafts only.** Gmail scopes are `gmail.compose` and `gmail.readonly`. The code creates drafts and reads threads, and nothing else. Kartik presses Send.
 * **Public contacts only.** An address is used only if it is written on a page whose URL is stored with it. Email patterns are never guessed (no `firstname@company.com`). There is no LinkedIn login or scraping with anyone's account. LinkedIn is seen only through public search results.
