@@ -76,6 +76,28 @@ Haiku writes the drafts by default, so every draft is checked by code, whichever
 
 If a draft fails, it is regenerated once with the exact problems listed. If it still fails, it is saved with a **Needs review** flag and is not drafted automatically. Kartik can edit it on the company page (the rules re-run for free) and then create the draft.
 
+### The tailored resume
+
+Every email attaches a resume tailored to that job post, built from Kartik's own `resume.html` (the file next to `RESUME_PDF_PATH`). Tailoring is deterministic code (`src/resume/`), with no model call, and it may only **reorder, select and emphasise**:
+
+* skill groups, and the skills inside each group, ordered by how well they match the job post's title, text and stack hints;
+* the 3 or 4 most relevant projects, in order of relevance (the rest are left out);
+* inside each job, the most relevant bullet moves to the top (bullets never move between jobs);
+* the summary's opening role ("Full-stack developer" in the base) is swapped for one of five fixed phrases: Backend developer, Full-stack developer, Node.js developer, Python developer, Software engineer.
+
+Before a PDF is made, a validator compares the result with the base resume: same name, contact line, jobs and headers; every skill, bullet and project must exist in the base, with no duplicates; and every word on the page must appear in the base resume (plus the five role phrases). Anything else fails, and the email falls back to the base PDF. Headless Chromium renders the page (`Kartik_Resume_<Company>.pdf`, at most 2 pages; the last project is dropped if needed). The review screen shows a preview, the list of changes vs the base and a Tailored/Base switch per company. Settings has a "Tailor resume per job" switch.
+
+## The dashboard
+
+| Page | What it is for |
+|---|---|
+| **Today** (`/`) | Next run time and whether the worker is running, companies researched today vs the daily limit, spend today and this month vs the budgets (with rupees), Gmail and API key status. Then **Needs you**: replies to read, emails that need a check, emails ready for review, follow-ups, errors with a Retry button, companies that need their website set. Then the pipeline board. |
+| **Company** (`/company/:id`) | The review screen. Email editor with a live word count and the writing rules ticking green or red as you type. Why this company: the job post, hooks, recent facts and tech stack with source links, the contact with how it was found and a confidence level, the fact-check result. The tailored resume preview and what changed. History of every stage. Primary action **Create Gmail draft** (or **Download .eml** before Gmail is connected); Regenerate, Edit contact, Skip (with Undo), Interview/Rejected. Keys: J/K next/previous in the review queue, E edit, D draft. |
+| **Activity** (`/activity`) | Day by day: what happened to which company, model calls, searches, fetches and spend by stage. |
+| **Settings** (`/settings`) | Gmail (status, reconnect, the 7-day expiry while the Google app is in Testing, disconnect), schedule and limits, target roles and locations, models and budgets, resume tailoring, the do-not-contact list. |
+
+Statuses use the same words, colour and icon everywhere: Finding, Researching, Writing email, Ready for review, Needs your check (with the reason), Draft in Gmail, Sent, Waiting for reply (n days), Follow-up ready, Replied, Interview, Rejected, Skipped, Error (plain-English reason and Retry). Screenshots from the demo data are in `docs/screenshots/`.
+
 ## Run it
 
 Requirements: Docker Desktop. Node 24 only if you want to run tests or the CLI on the host.
@@ -178,8 +200,9 @@ src/
   providers/  llm (anthropic + mock), http (polite fetcher + mock), gmail (Google + mock)
   sources/    ats.js (Greenhouse, Lever, Ashby), hn.js
   server/     Express app + auth        worker/  scheduler + job loop      jobs/  queue
-migrations/   SQL migrations            public/  dashboard (plain HTML/CSS/JS)
+migrations/   SQL migrations            public/  dashboard (plain HTML/CSS/JS ES modules)
+  resume/     parse, tailor, validate, render the per-job resume PDF
 config/seed-companies.json              fixtures/  offline data for tests and the demo
 scripts/      build-profile, build-fixtures, seed-demo
-test/         node:test suites against Postgres (51 tests)
+test/         node:test suites against Postgres (86 tests)
 ```

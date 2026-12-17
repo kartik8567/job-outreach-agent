@@ -7,7 +7,9 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 FROM node:24-alpine AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
-RUN apk add --no-cache tini
+# Chromium renders the tailored resume to PDF; Liberation Sans has the same metrics as Arial.
+RUN apk add --no-cache tini chromium font-liberation
+ENV CHROMIUM_PATH=/usr/bin/chromium-browser
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node package.json ./
 COPY --chown=node:node src ./src
