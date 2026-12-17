@@ -1,0 +1,83 @@
+// Polite public-web fetcher: robots.txt respected, generic user agent, one request per ~2s per host,
+// timeouts, size cap, and no private/loopback hosts.
+import { config } from '../../config.js';
+import { parseRobots } from './robots.js';
+
+const robotsCache = new Map(); // host -> { rules, at }
+const nextSlot = new Map(); // host -> timestamp when the next request may start
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function assertPublicUrl(url) {
+  const u = new URL(url);
+  if (!/^https?:$/.test(u.protocol)) throw new Error(`Blocked protocol: ${u.protocol}`);
+  const h = u.hostname.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') ||
+      /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) || h === '[::1]' || h.includes(':')) {
+    throw new Error(`Blocked private host: ${h}`);
+  }
+  return u;
+}
+
+async function waitTurn(host, delayMs) {
+  const now = Date.now();
+  const at = Math.max(now, nextSlot.get(host) || 0);
+  nextSlot.set(host, at + delayMs);
+  if (at > now) await sleep(at - now);
+}
+
+async function rawGet(url, { accept = 'text/html,application/json;q=0.9,*/*;q=0.5', timeoutMs = 15000, maxBytes = 1_500_000 } = {}) {
+  const u = assertPublicUrl(url);
+  await waitTurn(u.host, config.limits.perDomainDelayMs);
+  const res = await fetch(u, {
+    headers: { 'user-agent': config.userAgent, accept, 'accept-language': 'en-IN,en;q=0.8' },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const reader = res.body?.getReader();
+  const chunks = [];
+  let size = 0;
+  if (reader) {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > maxBytes) { await reader.cancel(); break; }
+      chunks.push(value);
+    }
+  }
+  return { status: res.status, url: res.url || url, contentType: res.headers.get('content-type') || '', body: Buffer.concat(chunks).toString('utf8') };
+}
+
+async function robotsFor(u) {
+  const key = `${u.protocol}//${u.host}`;
+  const hit = robotsCache.get(key);
+  if (hit && Date.now() - hit.at < 6 * 3600_000) return hit.rules;
+  let rules;
+  try {
+    const r = await rawGet(`${key}/robots.txt`, { accept: 'text/plain', timeoutMs: 8000, maxBytes: 300_000 });
+    // 4xx = no robots file = allowed. 5xx = be careful and treat as disallow-all.
+    rules = r.status >= 500 ? { isAllowed: () => false } : parseRobots(r.status === 200 ? r.body : '');
+  } catch {
+    rules = { isAllowed: () => true };
+  }
+  robotsCache.set(key, { rules, at: Date.now() });
+  return rules;
+}
+
+export const realHttp = {
+  name: 'real',
+  // For pages on company sites: robots.txt checked first.
+  async getPage(url) {
+    const u = assertPublicUrl(url);
+    const rules = await robotsFor(u);
+    if (!rules.isAllowed(u.pathname + u.search)) return { status: 0, url, blocked: 'robots.txt', body: '', contentType: '' };
+    return rawGet(url);
+  },
+  // For documented public JSON APIs (ATS job boards, HN Algolia).
+  async getJson(url) {
+    const r = await rawGet(url, { accept: 'application/json' });
+    if (r.status !== 200) throw new Error(`GET ${url} -> ${r.status}`);
+    return JSON.parse(r.body);
+  },
+};
