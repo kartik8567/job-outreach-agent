@@ -28,6 +28,9 @@ function locationMatch(loc, locations, { isRemote = false, country = null } = {}
     }
     if (re.test(text)) return text;
   }
+  // Many Indian startups list just "India" (often Bengaluru, sometimes hybrid). Keep these, clearly labelled,
+  // so Kartik can check the city on the post before sending.
+  if (/^[\s,]*india[\s,]*(india)?[\s,]*$/i.test(text) || (!text.trim() && (country === 'IN' || country === 'India'))) return 'India (city not stated, check the post)';
   return null;
 }
 
