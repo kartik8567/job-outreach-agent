@@ -14,7 +14,7 @@ COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node package.json ./
 COPY --chown=node:node src ./src
 COPY --chown=node:node migrations ./migrations
-COPY --chown=node:node config ./config
+COPY --chown=node:node data/seed-companies.json ./data/seed-companies.json
 COPY --chown=node:node fixtures ./fixtures
 COPY --chown=node:node public ./public
 COPY --chown=node:node scripts/seed-demo.js ./scripts/

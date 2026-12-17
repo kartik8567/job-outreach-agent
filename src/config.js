@@ -14,6 +14,16 @@ export const MODEL_PRESETS = {
   'sonnet-writing': { discover: HAIKU, research: HAIKU, writer: SONNET, checker: SONNET },
 };
 
+// Research depth. Web search is the main cost ($10 per 1,000 searches = $0.01 each), so the default is
+// `free`: no searches at all. Research reads the company's own pages (our free crawler, plus a couple of
+// Claude web fetches on the company's domain or GitHub, which cost only tokens).
+//   free: 0 searches anywhere (research and discovery).
+//   lean: at most 1 search per company, and only when the company's own pages give fewer than
+//         LEAN_MIN_SITE_FACTS dated or specific facts; discovery searches once, only on a thin day.
+//   deep: the original behaviour (MAX_SEARCHES_PER_COMPANY per company, DISCOVER_MAX_SEARCHES per day).
+export const RESEARCH_MODES = ['free', 'lean', 'deep'];
+const envMode = String(env.RESEARCH_MODE || '').trim().toLowerCase();
+
 export const config = {
   port: int(env.PORT, 8209),
   databaseUrl: env.DATABASE_URL || 'postgres://outreach:outreach@127.0.0.1:5649/outreach',
@@ -39,7 +49,11 @@ export const config = {
   profilePath: env.PROFILE_PATH || '',
   tz: env.TZ || 'Asia/Kolkata',
   defaults: {
-    dailyLimit: int(env.DAILY_LIMIT, 5),
+    // 25 a day by default: 15 from job posts (track "job") and 10 recently funded startups (track "funded").
+    dailyLimit: int(env.DAILY_LIMIT, 25),
+    fundedPerDay: int(env.FUNDED_PER_DAY, 10),
+    // Job-alert emails read from Gmail (read-only). Keys: see src/sources/alerts.js.
+    alertPlatforms: ['linkedin', 'naukri', 'internshala', 'wellfound', 'instahyre', 'cutshort', 'indeed'],
     scheduleTime: env.SCHEDULE_TIME || '09:00',
     followupDays: int(env.FOLLOWUP_DAYS, 6),
     // Attach a resume tailored to each job post (reordered and selected from the base resume only).
@@ -53,19 +67,43 @@ export const config = {
       writer: env.MODEL_WRITER || HAIKU,
       checker: env.MODEL_CHECKER || HAIKU,
     },
+    researchMode: RESEARCH_MODES.includes(envMode) ? envMode : 'free',
     targetRoles: ['Backend Developer', 'Full-Stack Developer', 'Software Engineer', 'SDE 1', 'Node.js Developer', 'Python Developer'],
     locations: ['Gurugram', 'Noida', 'Delhi', 'Bengaluru', 'Remote (India)'],
   },
   limits: {
     maxSearchesPerCompany: int(env.MAX_SEARCHES_PER_COMPANY, 3),
     maxFetchesPerCompany: int(env.MAX_FETCHES_PER_COMPANY, 6),
-    webFetchMaxContentTokens: int(env.WEB_FETCH_MAX_CONTENT_TOKENS, 6000),
+    // Each page Claude web-fetches during research is cut to this many tokens.
+    webFetchMaxContentTokens: int(env.WEB_FETCH_MAX_CONTENT_TOKENS, 3000),
+    discoverMaxSearches: int(env.DISCOVER_MAX_SEARCHES ?? env.MAX_DISCOVERY_SEARCHES, 3),
+    // Free / lean modes: Claude may web-fetch at most this many extra pages per company (own domain or GitHub).
+    cheapFetchesPerCompany: int(env.CHEAP_FETCHES_PER_COMPANY, 2),
+    // Lean mode searches only when the company's own pages give fewer facts than this.
+    leanMinSiteFacts: int(env.LEAN_MIN_SITE_FACTS, 2),
+    // Lean mode: discovery spends its one search only when fewer new companies than this were found today.
+    leanDiscoverMinNew: int(env.LEAN_DISCOVER_MIN_NEW, 5),
+    // Job-alert emails the code parser cannot read: at most this many cheap Haiku extraction calls per run.
+    alertLlmFallbacksPerRun: int(env.ALERT_LLM_FALLBACKS_PER_RUN, 3),
     // Haiku 5.5 pricing steps up above 100k prompt tokens; we stay well below.
     maxPromptChars: int(env.MAX_PROMPT_CHARS, 120_000),
     perDomainDelayMs: int(env.PER_DOMAIN_DELAY_MS, 2000),
   },
   userAgent: 'Mozilla/5.0 (compatible; JobResearchBot/1.0; personal job research)',
 };
+
+// Search caps for one research mode. MAX_SEARCHES_PER_COMPANY / DISCOVER_MAX_SEARCHES stay the hard ceiling.
+// searchesPerDay = research searches across all companies today (null: only the per-company cap applies).
+export function modeCaps(mode, { dailyLimit = config.defaults.dailyLimit } = {}) {
+  const m = RESEARCH_MODES.includes(mode) ? mode : 'free';
+  const L = config.limits;
+  if (m === 'deep') return { mode: m, searchesPerCompany: L.maxSearchesPerCompany, searchesPerDay: null, discoverSearchesPerDay: L.discoverMaxSearches };
+  if (m === 'lean') {
+    const per = Math.min(1, L.maxSearchesPerCompany);
+    return { mode: m, searchesPerCompany: per, searchesPerDay: per * Math.max(1, dailyLimit), discoverSearchesPerDay: Math.min(1, L.discoverMaxSearches) };
+  }
+  return { mode: m, searchesPerCompany: 0, searchesPerDay: 0, discoverSearchesPerDay: 0 };
+}
 
 export function assertServerSecrets() {
   const missing = [];

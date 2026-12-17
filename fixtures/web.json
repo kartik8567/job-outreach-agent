@@ -287,5 +287,95 @@
     }
    ]
   }
+ },
+ "https://remotive.com/api/remote-jobs?category=software-dev&limit=150": {
+  "body": {
+   "jobs": [
+    {
+     "id": 501,
+     "url": "https://remotive.com/remote-jobs/software-dev/junior-backend-engineer-501",
+     "title": "Junior Backend Engineer (Node.js)",
+     "company_name": "Orbitly",
+     "job_type": "full_time",
+     "publication_date": "2026-12-15T09:00:00",
+     "candidate_required_location": "Worldwide",
+     "description": "<p>Entry-level role. Node.js, TypeScript, PostgreSQL, REST APIs, Docker. Freshers welcome.</p>"
+    },
+    {
+     "id": 502,
+     "url": "https://remotive.com/remote-jobs/software-dev/backend-engineer-502",
+     "title": "Backend Engineer",
+     "company_name": "Statesider",
+     "job_type": "full_time",
+     "publication_date": "2026-12-15T09:00:00",
+     "candidate_required_location": "USA only",
+     "description": "<p>Go.</p>"
+    }
+   ]
+  }
+ },
+ "https://remotive.com/remote-jobs/software-dev/junior-backend-engineer-501": {
+  "body": "<!doctype html><html><head><title>Junior Backend Engineer at Orbitly</title></head><body><a href=\"https://orbitly.example\">Orbitly website</a></body></html>"
+ },
+ "https://orbitly.example": {
+  "body": "<!doctype html><html><head><title>Orbitly | Shipment tracking APIs</title></head><body><nav><a href=\"https://orbitly.example/about\">About</a> <a href=\"https://orbitly.example/careers\">Careers</a> <a href=\"https://orbitly.example/contact\">Contact</a> <a href=\"https://orbitly.example/blog\">Blog</a></nav><h1>Orbitly</h1><p>Orbitly builds shipment tracking APIs for small exporters in India and Southeast Asia.</p></body></html>"
+ },
+ "https://orbitly.example/about": {
+  "body": "<!doctype html><html><head><title>About Orbitly</title></head><body><p>Orbitly builds shipment tracking APIs for small exporters. We are a team of 12 engineers.</p></body></html>"
+ },
+ "https://orbitly.example/careers": {
+  "body": "<!doctype html><html><head><title>Careers at Orbitly</title></head><body><p>We hire freshers. Write to careers@orbitly.example.</p></body></html>"
+ },
+ "https://remoteok.com/api": {
+  "body": [
+   {
+    "legal": "API terms"
+   },
+   {
+    "id": "9001",
+    "position": "Senior Platform Engineer",
+    "company": "BigCo",
+    "location": "USA",
+    "date": "2026-12-14T10:00:00+00:00",
+    "url": "https://remoteok.com/remote-jobs/9001",
+    "description": ""
+   }
+  ]
+ },
+ "https://inc42.com/buzz/feed/": {
+  "body": "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>feed</title><item><title><![CDATA[Ferrous Labs Raises Rs 12 Cr In Seed Round Led By Blume Ventures]]></title><link>https://inc42.com/buzz/ferrous-labs-raises-seed/</link><pubDate>Thu, 10 Dec 2026 06:30:00 +0000</pubDate><description><![CDATA[Ferrous Labs builds inventory software for steel traders.]]></description></item><item><title><![CDATA[Oldco Raises $5 Mn Series A]]></title><link>https://inc42.com/buzz/oldco-series-a/</link><pubDate>Mon, 03 Aug 2026 06:30:00 +0000</pubDate><description><![CDATA[]]></description></item><item><title><![CDATA[Epiq Capital Marks Final Close Of Its $225 Mn Fund II]]></title><link>https://inc42.com/buzz/epiq-fund-ii/</link><pubDate>Wed, 09 Dec 2026 06:30:00 +0000</pubDate><description><![CDATA[]]></description></item></channel></rss>",
+  "contentType": "application/rss+xml"
+ },
+ "https://yourstory.com/category/funding/feed": {
+  "body": "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>feed</title></channel></rss>",
+  "contentType": "application/rss+xml"
+ },
+ "https://techcrunch.com/tag/funding/feed/": {
+  "body": "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>feed</title></channel></rss>",
+  "contentType": "application/rss+xml"
+ },
+ "https://news.google.com/rss/search?q=startup%20raises%20seed%20funding%20India&hl=en-IN&gl=IN&ceid=IN:en": {
+  "body": "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>feed</title></channel></rss>",
+  "contentType": "application/rss+xml"
+ },
+ "https://news.google.com/rss/search?q=%22Series%20A%22%20India%20startup%20raises&hl=en-IN&gl=IN&ceid=IN:en": {
+  "body": "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>feed</title></channel></rss>",
+  "contentType": "application/rss+xml"
+ },
+ "https://news.google.com/rss/search?q=pre-seed%20funding%20India%20startup&hl=en-IN&gl=IN&ceid=IN:en": {
+  "body": "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel><title>feed</title></channel></rss>",
+  "contentType": "application/rss+xml"
+ },
+ "https://inc42.com/buzz/ferrous-labs-raises-seed/": {
+  "body": "<!doctype html><html><head><title>Ferrous Labs Raises Rs 12 Cr</title></head><body><p>Founded in 2024, <a href=\"https://ferrouslabs.example\">Ferrous Labs</a> builds inventory software for steel traders.</p></body></html>"
+ },
+ "https://ferrouslabs.example": {
+  "body": "<!doctype html><html><head><title>Ferrous Labs | Inventory for steel traders</title></head><body><nav><a href=\"https://ferrouslabs.example/about\">About</a> <a href=\"https://ferrouslabs.example/careers\">Careers</a> <a href=\"https://ferrouslabs.example/contact\">Contact</a> <a href=\"https://ferrouslabs.example/blog\">Blog</a></nav><h1>Ferrous Labs</h1><p>Ferrous Labs builds inventory and billing software for steel traders in India.</p></body></html>"
+ },
+ "https://ferrouslabs.example/about": {
+  "body": "<!doctype html><html><head><title>About Ferrous Labs</title></head><body><p>Ferrous Labs builds inventory and billing software for steel traders. Our backend is Node.js and PostgreSQL.</p></body></html>"
+ },
+ "https://ferrouslabs.example/careers": {
+  "body": "<!doctype html><html><head><title>Careers at Ferrous Labs</title></head><body><p>We are growing our engineering team after our seed round. Write to jobs@ferrouslabs.example.</p></body></html>"
  }
 }

@@ -6,11 +6,12 @@ import { buildMime } from '../../lib/mime.js';
 
 const id = (p) => `${p}_${crypto.randomBytes(6).toString('hex')}`;
 
-export function createMockGmail({ email = 'kartik.example@gmail.com' } = {}) {
+// alerts: job-alert emails the mock inbox holds ([{ id, from, subject, date, html }]); tests pass fixtures.
+export function createMockGmail({ email = 'kartik.example@gmail.com', alerts = [], connected = true } = {}) {
   return {
     name: 'mock',
     async status() {
-      return { connected: true, email, mode: 'mock', configured: true };
+      return { connected, email, mode: 'mock', configured: true };
     },
     async disconnect() {},
     async createDraft({ to, subject, body, attachment, threadId, inReplyTo, references, fromEmail, fromName }) {
@@ -25,6 +26,14 @@ export function createMockGmail({ email = 'kartik.example@gmail.com' } = {}) {
         [msgId, draftId, thread, fromEmail || email, to, subject, body, rfcMessageId, raw.length, !!attachment],
       );
       return { draftId, messageId: msgId, threadId: thread, rfcMessageId };
+    },
+    async searchMessages(q) {
+      const froms = (/from:\(([^)]*)\)/.exec(q)?.[1] || '').split(' OR ').map((x) => x.trim().toLowerCase()).filter(Boolean);
+      return alerts.filter((a) => froms.some((f) => String(a.from).toLowerCase().includes(f))).map((a) => a.id);
+    },
+    async getMessage(mid) {
+      const a = alerts.find((x) => x.id === mid);
+      return a ? { ...a, date: new Date(a.date || Date.now()), text: a.text || '' } : null;
     },
     async draftExists(draftId) {
       const { rowCount } = await query('SELECT 1 FROM mock_gmail WHERE draft_id=$1', [draftId]);

@@ -7,7 +7,11 @@ import { query } from '../db/pool.js';
 import { providers } from '../providers/index.js';
 import { getSettings, saveSettings, setStage, logEvent, suppress } from '../lib/store.js';
 import { normalizeDomain } from '../lib/domain.js';
-import { costUsd, USD_TO_INR, PRICES, WEB_SEARCH_USD } from '../lib/pricing.js';
+import { costUsd, USD_TO_INR, PRICES, WEB_SEARCH_USD, estimateCost } from '../lib/pricing.js';
+import { RESEARCH_MODES, modeCaps } from '../config.js';
+import { ALERT_PLATFORMS, ALERTS_HELP } from '../sources/alerts.js';
+import { deepResearch, DEEP_ALLOWED_STAGES } from '../pipeline/run.js';
+import { workerStatus } from './views.js';
 import { enqueue, recentJobs } from '../jobs/queue.js';
 import { addCompanyManually } from '../pipeline/discover.js';
 import { setCompanyDomain } from '../pipeline/domains.js';
@@ -185,7 +189,7 @@ export function createApp() {
     if (!company) return res.status(404).json({ error: 'Not found' });
     const [posts, brief, contacts, emails, events, costs] = await Promise.all([
       query('SELECT id, url, title, location, source, match_reason, posted_at FROM job_posts WHERE company_id=$1 ORDER BY created_at', [id]),
-      query('SELECT brief, sources, dropped, model, updated_at FROM research_briefs WHERE company_id=$1', [id]),
+      query("SELECT brief, sources, dropped, model, updated_at, usage->>'mode' AS mode FROM research_briefs WHERE company_id=$1", [id]),
       query('SELECT * FROM contacts WHERE company_id=$1 ORDER BY is_primary DESC, score DESC', [id]),
       query('SELECT * FROM emails WHERE company_id=$1 ORDER BY id', [id]),
       query('SELECT kind, detail, created_at FROM events WHERE company_id=$1 ORDER BY id DESC LIMIT 60', [id]),
@@ -208,6 +212,19 @@ export function createApp() {
 
   app.post('/api/companies/:id/process', wrap(async (req, res) => {
     res.json(await startCompany(idParam(req)));
+  }));
+
+  // Spend search money on one company Kartik cares about: deep research (up to 3 web searches) for it alone.
+  app.post('/api/companies/:id/deep-research', wrap(async (req, res) => {
+    const id = idParam(req);
+    const { rows: [c] } = await query('SELECT stage FROM companies WHERE id=$1', [id]);
+    if (!c) throw Object.assign(new Error('Not found'), { status: 404 });
+    if (!DEEP_ALLOWED_STAGES.includes(c.stage)) throw Object.assign(new Error('The email is already in Gmail; deep research would not change it'), { status: 409 });
+    const est = estimateCost('deep', 1);
+    const w = await workerStatus();
+    if (w.alive) return res.status(202).json({ queued: true, job: await enqueue('deep_research', { companyId: id }), via: 'worker', estimate_usd: est.perCompanyUsd, estimate_inr: est.perCompanyInr });
+    deepResearch(id).catch((err) => log.error('deep research failed', { companyId: id, error: err.message }));
+    res.status(202).json({ queued: false, via: 'app', estimate_usd: est.perCompanyUsd, estimate_inr: est.perCompanyInr });
   }));
 
   app.post('/api/companies/:id/regenerate', wrap(async (req, res) => {
@@ -294,10 +311,21 @@ export function createApp() {
 
   app.get('/api/settings', wrap(async (_req, res) => {
     const { gmail, mode } = await providers();
+    const settings = await getSettings();
     res.json({
-      settings: await getSettings(), presets: MODEL_PRESETS, mode, gmail: await gmail.status(),
+      settings, presets: MODEL_PRESETS, mode, gmail: await gmail.status(),
       gmailConfigured: oauthConfigured(), fromEmail: config.fromEmail, resumePdfPath: config.resumePdfPath,
       limits: config.limits, prices: PRICES, webSearchUsd: WEB_SEARCH_USD, usdToInr: USD_TO_INR,
+      // Research depth control: settings.researchMode is one of these keys; PUT /api/settings { researchMode }.
+      researchModes: RESEARCH_MODES.map((key) => {
+        const s = settings;
+        const est = estimateCost(key, s.dailyLimit);
+        return { key, label: { free: 'Free', lean: 'Lean', deep: 'Deep' }[key], caps: modeCaps(key, { dailyLimit: s.dailyLimit }),
+          perCompanyUsd: est.perCompanyUsd, perCompanyInr: est.perCompanyInr, perDayUsd: est.perDayUsd, perMonthUsd: est.perMonthUsd, perMonthInr: est.perMonthInr,
+          hint: { free: 'No web search. Reads only the company\'s own site and GitHub.', lean: 'At most 1 search, only when their site is thin.', deep: 'Up to 3 searches per company (news, LinkedIn posts, GitHub).' }[key] };
+      }),
+      alertPlatforms: Object.entries(ALERT_PLATFORMS).map(([key, p]) => ({ key, label: p.label, senders: p.senders })),
+      alertsHelp: ALERTS_HELP,
     });
   }));
 

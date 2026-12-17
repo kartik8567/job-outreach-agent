@@ -1,43 +1,56 @@
-// Stage 1: discover companies hiring freshers for backend / full-stack / SWE roles.
-// Sources: public ATS boards for a seed list, HN "Who is hiring" (remote India), and Claude web search.
+// Stage 1: discover companies. Two tracks, both free by default (no LLM, no search):
+//   job:    newest matching posts from public job-board JSON (Greenhouse, Lever, Ashby, SmartRecruiters,
+//           Workable, Recruitee) over a verified seed list, HN "Who is hiring" (Algolia API), and the
+//           Remotive / Remote OK APIs (remote roles open to India). Posts older than 30 days are dropped.
+//   funded: startups that announced a funding round in the last 60 days, from public RSS feeds (Inc42,
+//           YourStory, TechCrunch, Google News searches), parsed in code.
+// Claude web search is used only in deep mode (and once on a thin day in lean mode); never in free mode.
 // Idempotent: companies dedupe on domain, job posts on URL.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { query } from '../db/pool.js';
-import { config } from '../config.js';
+import { config, modeCaps } from '../config.js';
 import { providers } from '../providers/index.js';
 import { webSearchTool } from '../providers/llm/tools.js';
 import { normalizeDomain, isPlatformHost } from '../lib/domain.js';
+import { htmlToText } from '../lib/html.js';
 import { getSettings, isSuppressed, logEvent, recordUsage, usedTools, withLock } from '../lib/store.js';
-import { resolveDomain, upsertUnverifiedCompany, repairDomains } from './domains.js';
+import { resolveDomain, resolveFundedDomain, upsertUnverifiedCompany, repairDomains } from './domains.js';
 import { log } from '../lib/log.js';
 import { fetchBoard } from '../sources/ats.js';
 import { fetchHnPosts } from '../sources/hn.js';
-import { matchJob } from './match.js';
-import { DISCOVER_SEARCH_SYSTEM, DISCOVER_STRUCTURE_SYSTEM, DISCOVER_SCHEMA } from './prompts.js';
+import { fetchRemotePosts } from '../sources/remote.js';
+import { fetchFundingNews } from '../sources/funding.js';
+import { ALERT_PLATFORMS, gmailQuery, platformOf, parseAlertHtml } from '../sources/alerts.js';
+import { matchJob, isFresh, MAX_POST_AGE_DAYS } from './match.js';
+import { DISCOVER_SEARCH_SYSTEM, DISCOVER_STRUCTURE_SYSTEM, DISCOVER_SCHEMA, ALERT_EXTRACT_SYSTEM, ALERT_SCHEMA } from './prompts.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+// The offline demo's fixtures are dated around this day; freshness is judged against it in mock mode.
+export const MOCK_NOW = '2026-12-17T12:00:00Z';
+export const FUNDING_MAX_AGE_DAYS = 60;
 
 export function loadSeedCompanies() {
   const file = process.env.SEED_COMPANIES_FILE
-    || path.resolve(here, config.mockMode ? '../../fixtures/seed-companies.mock.json' : '../../config/seed-companies.json');
+    || path.resolve(here, config.mockMode ? '../../fixtures/seed-companies.mock.json' : '../../data/seed-companies.json');
   return JSON.parse(fs.readFileSync(file, 'utf8')).companies;
 }
 
-export async function upsertCompany({ name, domain, website, source, careersUrl = null }) {
+export async function upsertCompany({ name, domain, website, source, careersUrl = null, track = 'job', funding = null }) {
   const d = normalizeDomain(domain || website);
   if (!d) throw new Error(`Cannot work out a domain for ${name}`);
   if (isPlatformHost(d)) throw new Error(`${d} is a job platform, not a company domain`);
   const { rows } = await query(
-    `INSERT INTO companies(name, domain, website, source, careers_url) VALUES ($1,$2,$3,$4,$5)
+    `INSERT INTO companies(name, domain, website, source, careers_url, track, funding) VALUES ($1,$2,$3,$4,$5,$6,$7)
      ON CONFLICT (domain) DO UPDATE SET website = COALESCE(companies.website, EXCLUDED.website),
-       careers_url = COALESCE(companies.careers_url, EXCLUDED.careers_url)
+       careers_url = COALESCE(companies.careers_url, EXCLUDED.careers_url),
+       funding = COALESCE(EXCLUDED.funding, companies.funding)
      RETURNING id, stage, (xmax = 0) AS created`,
-    [name.trim().slice(0, 120), d, website || `https://${d}`, source, careersUrl],
+    [name.trim().slice(0, 120), d, website || `https://${d}`, source, careersUrl, track, funding ? JSON.stringify(funding) : null],
   );
   const row = rows[0];
-  if (row.created) await logEvent(row.id, 'discovered', { source });
+  if (row.created) await logEvent(row.id, 'discovered', { source, track });
   return row;
 }
 
@@ -68,13 +81,23 @@ async function save(post, stats) {
   if (await upsertJobPost(c.id, post)) stats.newPosts++;
 }
 
-async function fromAts(http, settings, stats) {
+// Role, place and seniority (matchJob), then freshness. Contract / internship type goes into the reason so the
+// ranking can push it down.
+function keep(p, settings, stats, now) {
+  const m = matchJob(p, settings);
+  if (!m.ok) return null;
+  if (!isFresh(p.postedAt, { now })) { stats.stale++; return null; }
+  const type = p.employmentType && /contract|intern|temp|freelance|part/i.test(p.employmentType) ? `; type: ${p.employmentType}` : '';
+  return { ...m, reason: `${m.reason}${type}` };
+}
+
+async function fromAts(http, settings, stats, now) {
   for (const seed of loadSeedCompanies()) {
     try {
       const posts = await fetchBoard(http, seed);
       for (const p of posts) {
-        const m = matchJob(p, settings);
-        if (!m.ok) continue;
+        const m = keep(p, settings, stats, now);
+        if (!m) continue;
         await save({ ...p, company: seed.name, domain: seed.domain, website: `https://${seed.domain}`, source: `ats:${seed.ats}`, reason: m.reason }, stats);
       }
     } catch (err) {
@@ -83,11 +106,11 @@ async function fromAts(http, settings, stats) {
   }
 }
 
-async function fromHn(http, settings, stats) {
+async function fromHn(http, settings, stats, now) {
   try {
     for (const p of await fetchHnPosts(http)) {
-      const m = matchJob(p, settings);
-      if (!m.ok || !p.website) continue;
+      const m = keep(p, settings, stats, now);
+      if (!m || !p.website) continue;
       await save({ ...p, source: 'hn', reason: `${m.reason}; HN Who is hiring` }, stats);
     }
   } catch (err) {
@@ -95,10 +118,125 @@ async function fromHn(http, settings, stats) {
   }
 }
 
-async function fromWebSearch(llm, settings, stats) {
+async function fromRemoteBoards(http, settings, stats, now) {
+  const { posts, errors } = await fetchRemotePosts(http);
+  stats.errors.push(...errors);
+  for (const p of posts) {
+    const m = keep(p, settings, stats, now);
+    if (!m) continue;
+    try { await save({ ...p, reason: `${m.reason}; via ${p.source === 'remotive' ? 'Remotive' : 'Remote OK'}` }, stats); } catch (err) { stats.errors.push(`${p.company}: ${err.message}`); }
+  }
+}
+
+// Track B: recently funded startups. No job post is needed; the article is the source of the funding fact.
+async function fromFunding(http, stats, now) {
+  const { items, errors } = await fetchFundingNews(http, { now, maxAgeDays: FUNDING_MAX_AGE_DAYS });
+  stats.errors.push(...errors);
+  stats.fundingSeen = items.length;
+  for (const it of items) {
+    const funding = { round: it.round, amount: it.amount, date: it.date, investors: it.investors, url: it.url, title: it.title, source: it.source, publisher: it.publisher };
+    try {
+      const r = await resolveFundedDomain({ name: it.company, articleUrl: it.url });
+      if (!r) {
+        const c = await upsertUnverifiedCompany({ name: it.company, source: `funding:${it.source}` });
+        await query(`UPDATE companies SET track='funded', funding=COALESCE(funding, $2) WHERE id=$1 AND stage='domain_unverified'`, [c.id, JSON.stringify(funding)]);
+        if (c.created) { stats.newCompanies++; stats.newFunded++; }
+        stats.domainUnverified++;
+        continue;
+      }
+      if (await isSuppressed(r.domain)) { stats.suppressed++; continue; }
+      const c = await upsertCompany({ name: it.company, domain: r.domain, website: r.website, source: `funding:${it.source}`, track: 'funded', funding });
+      if (c.created) { stats.newCompanies++; stats.newFunded++; }
+    } catch (err) {
+      stats.errors.push(`${it.company}: ${err.message}`);
+    }
+  }
+}
+
+// Job-alert emails in Kartik's Gmail (read-only). Links in them are tracking links: stored as the Apply link,
+// never fetched. The company's own domain is resolved from its name (known company, seed list, its own site).
+async function saveAlertJob(post, stats) {
+  const r = await resolveFundedDomain({ name: post.company });
+  let c;
+  if (!r) {
+    c = await upsertUnverifiedCompany({ name: post.company, source: post.source });
+    stats.domainUnverified++;
+  } else {
+    if (await isSuppressed(r.domain)) { stats.suppressed++; return; }
+    c = await upsertCompany({ name: post.company, domain: r.domain, website: r.website, source: post.source });
+  }
+  if (c.created) stats.newCompanies++;
+  if (await upsertJobPost(c.id, post)) { stats.newPosts++; stats.alertJobs++; }
+}
+
+export async function fromAlerts({ gmail, llm, settings, stats, now }) {
+  const status = await gmail.status().catch(() => ({ connected: false }));
+  if (!status.connected || !gmail.searchMessages) { stats.alerts = 'Connect Gmail to read job alerts'; return; }
+  const platforms = (settings.alertPlatforms || []).filter((k) => ALERT_PLATFORMS[k]);
+  if (!platforms.length) { stats.alerts = 'no alert platforms enabled'; return; }
+  let ids;
+  try { ids = await gmail.searchMessages(gmailQuery(platforms), 50); } catch (err) { stats.errors.push(`job alerts: ${err.message}`); return; }
+  const { rows } = await query('SELECT message_id FROM alert_messages WHERE message_id = ANY($1::text[])', [ids]);
+  const done = new Set(rows.map((r) => r.message_id));
+  let llmLeft = config.limits.alertLlmFallbacksPerRun;
+  for (const id of ids.filter((x) => !done.has(x))) {
+    const msg = await gmail.getMessage(id);
+    if (!msg) continue;
+    const platform = platformOf(msg.from);
+    if (!platform || !platforms.includes(platform)) {
+      await query(`INSERT INTO alert_messages(message_id, platform, jobs, method) VALUES ($1,$2,0,'skipped') ON CONFLICT DO NOTHING`, [id, platform]);
+      continue;
+    }
+    let jobs = parseAlertHtml(msg.html || msg.text, { platform, received: msg.date });
+    let method = jobs.length ? 'code' : 'none';
+    const hasLinks = ALERT_PLATFORMS[platform].job.test(msg.html || msg.text || '');
+    if (!jobs.length && hasLinks && llmLeft > 0) {
+      // One batched Haiku call for the whole email, only when the code parser found nothing.
+      llmLeft--;
+      const model = settings.models.discover;
+      const text = `${htmlToText(msg.html || '')}\n${msg.text || ''}`.slice(0, 12000);
+      const links = [...String(msg.html || '').matchAll(/href=["']([^"']+)["']/gi)].map((m) => m[1]).filter((u) => ALERT_PLATFORMS[platform].job.test(u)).slice(0, 40);
+      try {
+        const out = await llm.run('alert_extract', {
+          model, system: ALERT_EXTRACT_SYSTEM, schema: ALERT_SCHEMA, effort: 'low', thinking: false, maxTokens: 2000,
+          prompt: `Portal: ${ALERT_PLATFORMS[platform].label}\nJob links in the email:\n${links.join('\n')}\n\nEmail text:\n${text}`,
+          input: { platform, text, links },
+        });
+        await recordUsage({ stage: 'alerts', model, ...out.usage });
+        const allowed = new Set(links);
+        jobs = (out.json?.jobs || []).filter((j) => allowed.has(j.url)).map((j) => ({ title: j.title, company: j.company, location: j.location || '', url: j.url, postedAt: null, description: j.posted ? `posted ${j.posted}` : '', source: `alert:${platform}` }));
+        method = 'llm';
+      } catch (err) { stats.errors.push(`job alert ${platform}: ${err.message}`); }
+    }
+    let kept = 0;
+    for (const j of jobs) {
+      const m = keep(j, settings, stats, now);
+      if (!m) continue;
+      try { await saveAlertJob({ ...j, reason: `${m.reason}; from a ${ALERT_PLATFORMS[platform].label} job alert` }, stats); kept++; } catch (err) { stats.errors.push(`${j.company}: ${err.message}`); }
+    }
+    await query('INSERT INTO alert_messages(message_id, platform, jobs, method) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [id, platform, jobs.length, method]);
+    stats.alertEmails = (stats.alertEmails || 0) + 1;
+    stats.alertParse = { ...(stats.alertParse || {}), [platform]: method };
+  }
+}
+
+async function companiesFoundToday() {
+  const { rows: [r] } = await query(
+    `SELECT count(*)::int AS n FROM companies WHERE domain IS NOT NULL
+       AND (created_at AT TIME ZONE $1)::date = (now() AT TIME ZONE $1)::date`, [config.tz]);
+  return r.n;
+}
+
+async function fromWebSearch(llm, settings, stats, mode) {
   const model = settings.models.discover;
-  // Daily search budget for discovery, counted from recorded usage so retries and repeat runs cannot exceed it.
-  const cap = Number(process.env.DISCOVER_MAX_SEARCHES || process.env.MAX_DISCOVERY_SEARCHES || 3);
+  // Daily search budget for discovery, from the research mode, counted from recorded usage so retries and
+  // repeat runs cannot exceed it. Free mode never searches.
+  const cap = modeCaps(mode).discoverSearchesPerDay;
+  if (cap === 0) { stats.webSearch = `skipped: ${mode} mode makes no web searches`; return; }
+  if (mode === 'lean') {
+    const found = await companiesFoundToday();
+    if (found >= config.limits.leanDiscoverMinNew) { stats.webSearch = `skipped: lean mode, ${found} new companies today from the free sources`; return; }
+  }
   const used = await usedTools({ stage: 'discover', sinceToday: true, tz: config.tz });
   const left = Math.max(0, cap - used.searches);
   if (left === 0) { stats.webSearch = `skipped: ${used.searches}/${cap} discovery searches already used today`; return; }
@@ -129,20 +267,29 @@ async function fromWebSearch(llm, settings, stats) {
   }
 }
 
-export async function discover({ sources = ['ats', 'hn', 'web'] } = {}) {
+export const ALL_SOURCES = ['ats', 'hn', 'remote', 'alerts', 'funded', 'web'];
+
+export async function discover({ sources = ALL_SOURCES, mode: forcedMode = null, now = null } = {}) {
   // One discovery at a time across the worker, the CLI and the dashboard.
   return withLock('discover', async () => {
-    const { llm, http } = await providers();
+    const { llm, http, gmail } = await providers();
     const settings = await getSettings();
-    const stats = { newCompanies: 0, newPosts: 0, skipped: 0, suppressed: 0, unverified: 0, domainUnverified: 0, errors: [] };
+    const mode = forcedMode || settings.researchMode || 'free';
+    const at = now || (config.mockMode ? new Date(MOCK_NOW) : new Date());
+    const stats = { mode, newCompanies: 0, newFunded: 0, newPosts: 0, skipped: 0, suppressed: 0, unverified: 0, domainUnverified: 0, stale: 0, alertJobs: 0, errors: [] };
     stats.repaired = await repairDomains();
-    if (sources.includes('ats')) await fromAts(http, settings, stats);
-    if (sources.includes('hn')) await fromHn(http, settings, stats);
-    if (sources.includes('web')) await fromWebSearch(llm, settings, stats);
+    if (sources.includes('ats')) await fromAts(http, settings, stats, at);
+    if (sources.includes('hn')) await fromHn(http, settings, stats, at);
+    if (sources.includes('remote')) await fromRemoteBoards(http, settings, stats, at);
+    if (sources.includes('alerts')) await fromAlerts({ gmail, llm, settings, stats, now: at });
+    if (sources.includes('funded')) await fromFunding(http, stats, at);
+    if (sources.includes('web')) await fromWebSearch(llm, settings, stats, mode);
     log.info('discover done', stats);
     return stats;
   }, { ttlSeconds: 1800, onBusy: () => ({ skipped: 'another discovery run is in progress' }) });
 }
+
+export { MAX_POST_AGE_DAYS };
 
 // Manual add from the dashboard.
 export async function addCompanyManually({ name, website, jobUrl, jobTitle, location }) {

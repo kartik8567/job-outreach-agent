@@ -25,6 +25,11 @@ export const PLATFORM_HOSTS = [
   'instahyre.com', 'cutshort.io', 'internshala.com', 'foundit.in', 'hirist.tech', 'keka.com', 'zohorecruit.com',
   'zohorecruit.in', 'freshteam.com', 'smartrecruiters.com', 'workday.com', 'myworkdayjobs.com', 'recruitee.com',
   'breezy.hr', 'bamboohr.com', 'jobs.ashbyhq.com', 'hn.algolia.com',
+  // news sites the funding feeds come from (never a startup's own domain)
+  'inc42.com', 'yourstory.com', 'techcrunch.com', 'entrackr.com', 'news.google.com', 'economictimes.indiatimes.com',
+  'indiatimes.com', 'livemint.com', 'moneycontrol.com', 'business-standard.com', 'vccircle.com', 'thehindubusinessline.com',
+  'ascendants.in', 'bwdisrupt.com', 'businessworld.in', 'analyticsindiamag.com', 'indianstartuptimes.com', 'tice.news',
+  'smartrecruiters.com', 'apply.workable.com',
 ];
 
 export function hostOf(url) {

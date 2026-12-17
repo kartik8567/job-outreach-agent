@@ -77,6 +77,12 @@ export const realHttp = {
     if (!rules.isAllowed(u.pathname + u.search)) return { status: 0, url, blocked: 'robots.txt', body: '', contentType: '' };
     return rawGet(url);
   },
+  // For public RSS / Atom feeds published for machine reading (funding news).
+  async getText(url, { maxBytes = 5_000_000, timeoutMs = 30_000 } = {}) {
+    const r = await rawGet(url, { accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5', maxBytes, timeoutMs });
+    if (r.status !== 200) throw new Error(`GET ${url} -> ${r.status}`);
+    return r.body;
+  },
   // For documented public JSON APIs (ATS job boards, HN Algolia).
   // Large boards (Paytm's Lever board is several MB with full descriptions) get a bigger cap and a longer
   // timeout; a response that is still cut off fails cleanly for that one board instead of a JSON parse error.

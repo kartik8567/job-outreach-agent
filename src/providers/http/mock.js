@@ -27,6 +27,12 @@ export function createMockHttp(extra = {}) {
       if (!hit) return { status: 404, url, body: '', contentType: 'text/html' };
       return { status: hit.status ?? 200, url, contentType: hit.contentType ?? 'text/html', body: typeof hit.body === 'string' ? hit.body : JSON.stringify(hit.body) };
     },
+    async getText(url) {
+      calls.push(url);
+      const hit = find(url);
+      if (!hit) throw new Error(`GET ${url} -> 404 (mock)`);
+      return typeof hit.body === 'string' ? hit.body : JSON.stringify(hit.body);
+    },
     async getJson(url) {
       calls.push(url);
       const hit = find(url);

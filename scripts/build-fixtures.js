@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { addExtraFixtures } from './fixtures-extra.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.resolve(here, '../fixtures');
@@ -145,6 +146,7 @@ web['https://hn.algolia.com/api/v1/search?tags=comment,story_900001&hitsPerPage=
     comment_text: 'Acme Robotics | Staff Engineer | ONSITE Berlin | <a href="https:&#x2F;&#x2F;acme.example">acme.example</a><p>10+ years.' },
 ] } };
 
+addExtraFixtures(web);
 fs.writeFileSync(path.join(out, 'web.json'), JSON.stringify(web, null, 1) + '\n');
 fs.writeFileSync(path.join(out, 'seed-companies.mock.json'), JSON.stringify(seed, null, 2) + '\n');
 fs.writeFileSync(path.join(out, 'mock-llm.json'), JSON.stringify(llm, null, 2) + '\n');

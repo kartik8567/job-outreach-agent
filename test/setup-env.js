@@ -1,5 +1,7 @@
 // Loaded with --import before any test file: tests always use mock providers and the test database.
 process.env.MOCK_MODE = '1';
+// The existing suites describe the deep (search) behaviour; the cost-mode tests pick free / lean explicitly.
+process.env.RESEARCH_MODE = process.env.RESEARCH_MODE || 'deep';
 process.env.ANTHROPIC_API_KEY = '';
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://outreach:outreach@127.0.0.1:5649/outreach_test';
 process.env.ADMIN_PASSWORD = 'test-password';

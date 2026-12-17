@@ -106,6 +106,12 @@ function plainText(part) {
   return (part.parts || []).map(plainText).filter(Boolean).join('\n');
 }
 
+function htmlPart(part) {
+  if (!part) return '';
+  if (part.mimeType === 'text/html' && part.body?.data) return Buffer.from(part.body.data, 'base64url').toString('utf8');
+  return (part.parts || []).map(htmlPart).filter(Boolean).join('\n');
+}
+
 export function createGoogleGmail() {
   return {
     name: 'google',
@@ -131,6 +137,16 @@ export function createGoogleGmail() {
     },
     async draftExists(draftId) {
       return Boolean(await api('GET', `/drafts/${encodeURIComponent(draftId)}?format=minimal`));
+    },
+    // Read-only: list message ids for a Gmail search (job-alert senders only), then read one message.
+    async searchMessages(q, max = 50) {
+      const out = await api('GET', `/messages?q=${encodeURIComponent(q)}&maxResults=${max}`);
+      return (out?.messages || []).map((m) => m.id);
+    },
+    async getMessage(id) {
+      const m = await api('GET', `/messages/${encodeURIComponent(id)}?format=full`);
+      if (!m) return null;
+      return { id: m.id, from: header(m, 'From'), subject: header(m, 'Subject'), date: new Date(Number(m.internalDate)), html: htmlPart(m.payload), text: plainText(m.payload) || m.snippet || '' };
     },
     async getThread(threadId) {
       const t = await api('GET', `/threads/${encodeURIComponent(threadId)}?format=full`);

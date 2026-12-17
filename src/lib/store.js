@@ -1,8 +1,10 @@
 // Shared data helpers: settings, activity events, usage, suppression, stage moves.
 import { randomUUID } from 'node:crypto';
 import { query } from '../db/pool.js';
-import { config, MODEL_PRESETS } from '../config.js';
+import { config, MODEL_PRESETS, RESEARCH_MODES } from '../config.js';
 import { normalizeDomain } from './domain.js';
+
+export const ALERT_PLATFORM_KEYS = ['linkedin', 'naukri', 'internshala', 'wellfound', 'instahyre', 'cutshort', 'indeed'];
 
 export async function logEvent(companyId, kind, detail = {}) {
   await query('INSERT INTO events(company_id, kind, detail) VALUES ($1,$2,$3)', [companyId, kind, detail]);
@@ -60,7 +62,7 @@ export async function withLock(name, fn, { ttlSeconds = 1200, onBusy = () => nul
 }
 
 // ---- settings (DB overrides env defaults)
-export const SETTING_KEYS = ['dailyLimit', 'targetRoles', 'locations', 'models', 'scheduleTime', 'followupDays', 'tailorResume', 'dailyBudgetUsd', 'monthlyBudgetUsd'];
+export const SETTING_KEYS = ['dailyLimit', 'targetRoles', 'locations', 'models', 'scheduleTime', 'followupDays', 'tailorResume', 'dailyBudgetUsd', 'monthlyBudgetUsd', 'researchMode', 'fundedPerDay', 'alertPlatforms'];
 
 export async function getSettings() {
   const { rows } = await query('SELECT key, value FROM settings');
@@ -87,6 +89,18 @@ export async function saveSettings(patch) {
     if (!Number.isInteger(n) || n < 0 || n > 50) throw new Error('Daily limit must be 0-50');
     clean.dailyLimit = n;
   }
+  if (patch.alertPlatforms != null) {
+    const list = (Array.isArray(patch.alertPlatforms) ? patch.alertPlatforms : String(patch.alertPlatforms).split(','))
+      .map((x) => String(x).trim().toLowerCase()).filter(Boolean);
+    const bad = list.filter((x) => !ALERT_PLATFORM_KEYS.includes(x));
+    if (bad.length) throw new Error(`Unknown alert platform: ${bad.join(', ')}`);
+    clean.alertPlatforms = [...new Set(list)];
+  }
+  if (patch.fundedPerDay != null) {
+    const n = Number(patch.fundedPerDay);
+    if (!Number.isInteger(n) || n < 0 || n > 50) throw new Error('Funded startups per day must be 0-50');
+    clean.fundedPerDay = n;
+  }
   if (patch.followupDays != null) {
     const n = Number(patch.followupDays);
     if (!Number.isInteger(n) || n < 2 || n > 30) throw new Error('Follow-up days must be 2-30');
@@ -95,6 +109,11 @@ export async function saveSettings(patch) {
   if (patch.scheduleTime != null) {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(patch.scheduleTime)) throw new Error('Schedule time must be HH:MM');
     clean.scheduleTime = patch.scheduleTime;
+  }
+  if (patch.researchMode != null) {
+    const m = String(patch.researchMode).trim().toLowerCase();
+    if (!RESEARCH_MODES.includes(m)) throw new Error('Research depth must be free, lean or deep');
+    clean.researchMode = m;
   }
   if (patch.tailorResume != null) clean.tailorResume = patch.tailorResume === true || patch.tailorResume === 'true';
   for (const k of ['dailyBudgetUsd', 'monthlyBudgetUsd']) {

@@ -30,7 +30,10 @@ export function splitSignature(body, signature) {
   return i >= 0 ? body.slice(0, i).trimEnd() : body;
 }
 
-export function checkRules({ subject, body, signature, kind = 'initial' }) {
+// A funded-track email (no job post) must not claim that a posting exists.
+export const JOB_POST_CLAIM = /\b(your|the|this|an?|open|current)\s+(job\s+)?(posting|post|opening|openings|vacancy|vacancies|listing|advert|ad)\b|\b(saw|noticed|found|came across)\b[^.]{0,40}\b(role|position|job)\b|\bfor the [^.]{0,40}\b(role|position)\b|\byou(?:'re| are)? hiring for\b|\bapply(ing)? for\b/i;
+
+export function checkRules({ subject, body, signature, kind = 'initial', track = 'job' }) {
   const issues = [];
   const text = splitSignature(String(body || ''), signature);
   const words = wordCount(text);
@@ -53,6 +56,11 @@ export function checkRules({ subject, body, signature, kind = 'initial' }) {
   if (/^\s*([-*•▪●>]|\d+[.)])\s+/m.test(text)) issues.push({ rule: 'bullets', detail: 'Body contains a bullet or numbered list' });
   if (/\*\*|__|^#+\s/m.test(text)) issues.push({ rule: 'markdown', detail: 'Body contains markdown formatting' });
   if (/\[[^\]]*(name|company|role|insert)[^\]]*\]|\{\{|\}\}/i.test(`${subject}\n${text}`)) issues.push({ rule: 'placeholder', detail: 'Contains an unfilled placeholder' });
+
+  if (track === 'funded' && kind === 'initial') {
+    const m = JOB_POST_CLAIM.exec(`${subject}\n${text}`);
+    if (m) issues.push({ rule: 'no_job_post', detail: `Funded-startup email must not claim a job posting exists ("${m[0]}")` });
+  }
 
   const s = String(subject || '').trim();
   if (!s) issues.push({ rule: 'subject', detail: 'Subject is empty' });

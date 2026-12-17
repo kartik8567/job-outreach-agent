@@ -18,7 +18,9 @@ x-app-env: &app-env
   RESUME_PDF_PATH: /resume/${RESUME_FILE:-Kartik_Resume.pdf}
   FROM_NAME: ${FROM_NAME:-Kartik Kuhar}
   FROM_EMAIL: ${FROM_EMAIL:-kartik.example@gmail.com}
-  DAILY_LIMIT: ${DAILY_LIMIT:-5}
+  DAILY_LIMIT: ${DAILY_LIMIT:-25}
+  FUNDED_PER_DAY: ${FUNDED_PER_DAY:-10}
+  RESEARCH_MODE: ${RESEARCH_MODE:-free}
   TZ: ${TZ:-Asia/Kolkata}
   SCHEDULE_TIME: ${SCHEDULE_TIME:-09:00}
   MODEL_DISCOVER: ${MODEL_DISCOVER:-claude-haiku-5-5}
@@ -28,7 +30,7 @@ x-app-env: &app-env
   MAX_SEARCHES_PER_COMPANY: ${MAX_SEARCHES_PER_COMPANY:-3}
   MAX_FETCHES_PER_COMPANY: ${MAX_FETCHES_PER_COMPANY:-6}
   DISCOVER_MAX_SEARCHES: ${DISCOVER_MAX_SEARCHES:-3}
-  WEB_FETCH_MAX_CONTENT_TOKENS: ${WEB_FETCH_MAX_CONTENT_TOKENS:-6000}
+  WEB_FETCH_MAX_CONTENT_TOKENS: ${WEB_FETCH_MAX_CONTENT_TOKENS:-3000}
 
 x-app-volumes: &app-volumes
   # Resume folder, read-only. Override the host path with RESUME_DIR in .env.

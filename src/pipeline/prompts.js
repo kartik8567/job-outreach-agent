@@ -76,6 +76,9 @@ Structure (plain paragraphs, no list, no headings, no markdown):
 2. One or two sentences on something specific and recent they did, said naturally, the way a person who read it would say it.
 3. Why it connects to something he built: the 1 or 2 most relevant resume items, concrete and short.
 4. The ask: he wants to join the team as <role> (name the job post title if there is one) and asks for a 15-minute call or to be considered. Mention his resume is attached.
+   If the request says "Track: funded", there is NO job post: congratulate them on the specific funding round from the brief (it is the
+   recent fact to use), say he would like to join the engineering team as they grow, and ask for a 15-minute call. Never say or imply
+   that they posted a job, an opening, a vacancy or a role.
 5. A short sign-off line such as "Thanks," on its own line. Do NOT write his name, links or phone; they are added automatically.
 
 Style rules (hard):
@@ -122,4 +125,14 @@ export const CHECKER_SCHEMA = obj({
     supported: { type: 'boolean' },
     note: strOrNull,
   })),
+});
+
+// ---------------- job-alert emails (fallback only, when the code parser finds no jobs in an alert)
+export const ALERT_EXTRACT_SYSTEM = `You read one job-alert email from a job portal and list the jobs in it.
+For each job give the title, the hiring company's name (not the portal), the location as written, "posted" as written
+(for example "2 days ago") or null, and the job link exactly as it appears in the email (copy it, never invent one).
+Skip ads, courses and anything that is not a job. Return JSON only.`;
+
+export const ALERT_SCHEMA = obj({
+  jobs: arr(obj({ title: str, company: str, location: str, posted: strOrNull, url: str })),
 });

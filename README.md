@@ -1,6 +1,6 @@
 # Job Outreach Agent
 
-A personal job-search agent. Every morning it finds companies that are hiring freshers for backend, full-stack and software engineer roles in Delhi NCR, Bengaluru or remote India. It reads what each company has been building, finds a hiring contact the company has published, and writes a short, personal email from Kartik. Each email lands in his Gmail **as a draft** with his resume attached. He reads it, edits it if he wants, and presses Send himself.
+A personal job-search agent. Every morning it finds companies that are hiring freshers (and startups that just raised a funding round) for backend, full-stack and software engineer roles in Delhi NCR, Bengaluru or remote India. It reads what each company has been building, finds a hiring contact the company has published, and writes a short, personal email from Kartik. Each email lands in his Gmail **as a draft** with his resume attached. He reads it, edits it if he wants, and presses Send himself.
 
 **The system never sends email.** Its Gmail permissions only let it create drafts and read mail. There is no send code path.
 
@@ -13,13 +13,18 @@ Cold applications through job portals rarely get read. A short note to the right
 ```mermaid
 flowchart LR
   subgraph Sources
-    ATS["Public ATS boards<br/>Greenhouse / Lever / Ashby"]
+    ATS["Public ATS boards<br/>Greenhouse / Lever / Ashby / SmartRecruiters"]
     HN["HN Who is hiring<br/>(Algolia API)"]
-    WS["Claude web search"]
+    RJ["Remotive / RemoteOK<br/>(open to India only)"]
+    AL["Job-alert emails in Gmail<br/>(read-only)"]
+    FN["Funding news RSS<br/>Inc42 / YourStory / TechCrunch / Google News"]
+    WS["Claude web search<br/>(lean / deep only)"]
     MAN["Added by Kartik"]
   end
-  ATS & HN & WS & MAN --> D["1. Discover<br/>match role, level, city<br/>dedupe by domain"]
-  D --> R["2. Research<br/>own site (robots.txt, 1 req / 2s)<br/>+ news, LinkedIn posts in search results, GitHub<br/>every fact keeps its URL"]
+  ATS & HN & RJ & AL & WS & MAN --> D["1. Discover (track: job)<br/>role, level, city, age ≤ 30 days<br/>dedupe by domain"]
+  FN --> DF["1. Discover (track: funded)<br/>round ≤ 60 days, own domain resolved"]
+  D & DF --> RK["Rank in code<br/>stack fit, recency, contact, place, stage<br/>top 15 job + top 10 funded"]
+  RK --> R["2. Research (free mode: no search)<br/>own site + GitHub + job post / funding article<br/>every fact keeps its URL"]
   R --> C["3. Contact<br/>published addresses only<br/>never guessed"]
   C -->|none found| NC["No public contact<br/>show careers page"]
   C --> W["4. Write<br/>facts from brief + profile.json only"]
@@ -47,7 +52,7 @@ flowchart TB
   WK --- PG
   SETUP --> PG
   WK --> ANT["Anthropic API<br/>Haiku 5.5 + web search / fetch"]
-  WK --> WEB["Public company sites<br/>ATS + HN JSON APIs"]
+  WK --> WEB["Public company sites + GitHub API<br/>ATS, HN, Remotive, RemoteOK JSON<br/>funding RSS feeds"]
   WK --> GM["Gmail API<br/>drafts.create + read only"]
   APP --> GM
   RES["Resume PDF<br/>(mounted read-only)"] --> APP & WK
@@ -59,10 +64,10 @@ Every stage reads its input from Postgres and writes its result back, so a run c
 
 | Stage | What happens | Stored |
 |---|---|---|
-| 1. Discover | Public job-board JSON for 18 Indian product companies (`config/seed-companies.json`, each token checked on 17 Dec 2026), the latest HN "Who is hiring" thread (remote roles open to India), and up to 3 Claude web searches. Each post is matched on title (backend, full-stack, SWE, SDE 1, Node.js, Python), seniority (no senior/lead/SDE 2, nothing asking 3+ years) and location. Search results are kept only if their URL really came back from the search. | `companies` (unique on domain), `job_posts` (unique on URL) with the reason it matched |
-| 2. Research | Reads up to 6 pages of the company's own site (home, about, careers, contact, blog, product), checking robots.txt first and waiting 2 seconds between requests to the same site. Then Claude adds recent news, their public LinkedIn page and posts as seen in search results (it never logs in to LinkedIn), and their GitHub org, with a hard cap of 3 searches. Facts whose source URL was not actually seen are thrown away, and the dashboard lists what was dropped. | `research_briefs` (every fact has `source_url`), `fetched_pages` |
+| 1. Discover | Two tracks, all from free sources (see "Sources" below). **Job**: public job-board JSON for 79 companies hiring in India or remote (`data/seed-companies.json`, every board checked with plain HTTP on 17 Dec 2026), the latest HN "Who is hiring" thread, Remotive and RemoteOK (only posts open to India), and job-alert emails in Gmail. **Funded**: startups that announced a funding round in the last 60 days in public RSS feeds. In `lean` mode one Claude web search is added only when fewer than 5 new companies were found; `free` never searches. Filters and ranking are code only (below). | `companies` (unique on domain, `track` job/funded, `funding`, `score`, `score_breakdown`), `job_posts` (unique on URL), `alert_messages` |
+| 2. Research | Reads the company's own site (home, about, careers, contact, blog/engineering, press/news, product), checking robots.txt first and waiting 2 seconds between requests to the same site, plus their public GitHub repos (GitHub API) when the site links an org. The job post or the funding article is reused, never fetched again. Repeated navigation/footer/cookie lines are stripped before anything goes to the model. How much paid web search follows depends on **research depth** (`free` 0, `lean` at most 1 and only when the site gave fewer than 2 dated facts, `deep` up to 3: news, public LinkedIn posts as seen in search results, GitHub). Facts whose source URL was not actually seen are thrown away, and the dashboard lists what was dropped. | `research_briefs` (every fact has `source_url`; `usage.mode`), `fetched_pages` |
 | 3. Contact | Accepts only addresses literally written on a page: careers@, jobs@, hiring@, talent@, hr@ and similar, or a named recruiter or founder on a public page. If research reports an address, the agent fetches the cited page itself and checks that the address is there. support@, sales@, privacy@ and similar addresses are skipped. If nothing public exists, the company is marked "No public contact" and the dashboard shows its careers page. | `contacts` with `source_url` and `source_kind` |
-| 4. Write | 120 to 170 words, first person, about one specific recent thing the company did and the 1 or 2 most relevant things Kartik built (with a real number from his resume where there is one), plus a clear ask. The signature (name, LinkedIn, GitHub, phone) is added by code. | `emails` with the rules result and the checker result |
+| 4. Write | Job track: about the job post and one recent thing they did. Funded track: congratulates them on the round (citing the article), says why Kartik wants to join, and asks to join as an engineer; it must not claim a job posting exists (rule `no_job_post`). 120 to 170 words, first person, about one specific recent thing the company did and the 1 or 2 most relevant things Kartik built (with a real number from his resume where there is one), plus a clear ask. The signature (name, LinkedIn, GitHub, phone) is added by code. | `emails` with the rules result and the checker result |
 | 5. Draft | `users.drafts.create` with the resume PDF attached. Until Gmail is connected, the button downloads a `.eml` file instead. | Gmail draft id and thread id |
 | 6. Track | Read-only sync every 2 hours: the draft was sent (the message appears in SENT), they replied (a message from their domain is in the thread). After 6 days with no reply, one short follow-up is drafted in the same thread. Replies such as "not interested", "no openings", "unsubscribe" or "stop" put the domain on the suppression list. | `emails.status`, `suppression` |
 
@@ -131,10 +136,34 @@ The CLI reads `.env` from the project folder if it exists. Use `DATABASE_URL=pos
 ## Going live
 
 1. **Profile.** `npm run build-profile` parses `resume.html` into `data/profile.json`, which is gitignored and holds the only facts the writer may use about Kartik. The postal address is never copied. `data/profile.example.json` is the committed copy.
-2. **Anthropic API key.** At https://console.anthropic.com go to Settings, then API keys, and create a key for this project only. Add a small amount of credit ($5 lasts weeks at 5 companies a day). Put it in `.env` as `ANTHROPIC_API_KEY=...` and set `MOCK_MODE=0`. (The app runs inside Docker, so it needs a key. `ant auth login` would only cover tools run on the host.)
+2. **Anthropic API key.** At https://console.anthropic.com go to Settings, then API keys, and create a key for this project only. Add a small amount of credit ($5 lasts over a month at 25 companies a day in free mode). Put it in `.env` as `ANTHROPIC_API_KEY=...` and set `MOCK_MODE=0`. (The app runs inside Docker, so it needs a key. `ant auth login` would only cover tools run on the host.)
 3. **Gmail.** Create the new name-based Gmail, then follow [docs/GMAIL_SETUP.md](docs/GMAIL_SETUP.md): a Google Cloud project, the Gmail API, a consent screen, a Desktop OAuth client, then "Connect Gmail" on the Settings page. You create these yourself. The app never creates Google accounts or credentials.
 4. **Secrets.** Copy `.env.example` to `.env`. Set `ADMIN_PASSWORD` and `SESSION_SECRET`, and generate `TOKEN_ENC_KEY` with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Set `FROM_EMAIL` to the new Gmail. `.env` is gitignored.
-5. `docker compose up -d --build`. The worker runs every day at 09:00 Asia/Kolkata (`SCHEDULE_TIME`) and processes `DAILY_LIMIT` companies (default 5). You can also press "Run pipeline now" on the dashboard.
+5. `docker compose up -d --build`. The worker runs every day at 09:00 Asia/Kolkata (`SCHEDULE_TIME`) and processes `DAILY_LIMIT` companies (default 25). You can also press "Run pipeline now" on the dashboard.
+
+### Sources
+
+All discovery sources are free; none uses the Claude API except the optional single search in `lean` mode and a capped Haiku fallback for job-alert emails the code parser cannot read.
+
+| Source | Endpoint | Notes |
+|---|---|---|
+| Greenhouse | `boards-api.greenhouse.io/v1/boards/{token}/jobs?content=true` | Seed list in `data/seed-companies.json` |
+| Lever | `api.lever.co/v0/postings/{token}?mode=json` | |
+| Ashby | `api.ashbyhq.com/posting-api/job-board/{token}` | |
+| SmartRecruiters | `api.smartrecruiters.com/v1/companies/{id}/postings` | Returns 200 for unknown ids, so seeds were kept only with `totalFound > 0` |
+| Workable, Recruitee | `apply.workable.com/api/v1/widget/accounts/{x}`, `{x}.recruitee.com/api/offers` | Parsers exist; no seed company used them when checked |
+| HN Who is hiring | `hn.algolia.com/api/v1` | Latest thread, remote roles open to India |
+| Remotive, RemoteOK | `remotive.com/api/remote-jobs`, `remoteok.com/api` | Only posts whose location allows India (worldwide, APAC, India) |
+| Funding news | Inc42 `/buzz/feed/`, YourStory `/category/funding/feed`, TechCrunch `/tag/funding/feed/`, 3 Google News RSS queries | Headlines parsed in code: company, amount, round, investors, date. Fund closes and market reports are skipped. The startup's own domain is resolved from the article or by checking `name.com/.ai/.in/.io/.co` whose page title names the company |
+| Job-alert emails | Gmail API, `newer_than:3d from:(...)`, read-only | LinkedIn, Naukri, Internshala, Wellfound, Instahyre, Cutshort, Indeed (choose in Settings). Never modified, labelled or deleted; no other mail is read. Links are kept as the "Apply link" and never opened. Parsed in code; up to 3 Haiku calls per run for emails the parser cannot read (`api_usage` stage `alerts`). Each message is read once (`alert_messages`) |
+
+Entrackr's feeds returned 404 when checked and are not used.
+
+### Filters and ranking (code only, no LLM)
+
+Every candidate must pass: role (backend, full stack, SWE, software developer, SDE, Node.js, Python), place (Delhi NCR, Bengaluru, remote open to India; "India" with no city also passes but scores 0 for place), experience (fresher, new grad, 0-1 or 0-2 years, entry, junior; senior, lead, staff, principal, manager and 3+ years are dropped), freshness (job posts ≤ 30 days, undated posts kept; funding ≤ 60 days), not contacted before, not on the do-not-contact list, and a verified own domain.
+
+Ranking points (`src/pipeline/score.js`, stored per company and shown under "Why this company"): stack fit 5 per matching skill up to 30 (Node.js, Express, TypeScript, JavaScript, React, Next.js, Python, FastAPI, PostgreSQL, Docker, AWS, GCP, REST); recency up to 25 (job ≤ 3 / 7 / 14 / 30 days; funded ≤ 14 / 30 / 60 days); public contact 15; Delhi NCR or remote 10, Bengaluru 5; fresher wording 10; Seed to Series B 10; contract- or internship-only posts −15 unless the title is a strong match. Each run takes the top `DAILY_LIMIT` (default 25), of which up to `FUNDED_PER_DAY` (default 10) are funded startups. One lead per company.
 
 Moving from the mock demo to live: run `docker compose down -v` once to drop the demo data. The seed only runs in mock mode.
 
@@ -149,32 +178,34 @@ Prices are Anthropic's published first-party API prices (checked 2026-11-03):
 
 INR figures use 88 INR per USD.
 
-Cost guards: at most 3 searches per company (`MAX_SEARCHES_PER_COMPANY`) and at most 6 page reads per company (`MAX_FETCHES_PER_COMPANY`; the free crawler's reads count first, Claude's web fetches of about 6,000 tokens each get the rest). Discovery gets 3 web searches per day (`DISCOVER_MAX_SEARCHES`). All budgets are counted from the recorded usage, so a retry or a second run never pays twice; notes from a failed attempt are reused. A per-company lock stops the worker and the CLI from researching the same company at once. Extraction calls run with thinking off and capped output on Haiku. Page excerpts sent to the model are capped at about 30,000 characters.
+### Research depth (`RESEARCH_MODE`, also on the Settings page)
 
-Typical tokens per call (rough):
+| Mode | Web searches | What research reads |
+|---|---|---|
+| `free` (default) | 0, discovery 0 | Own site (crawler + up to 2 Claude web fetches restricted to their domain and github.com), GitHub repos, the job post or funding article |
+| `lean` | at most 1 per company, only when the site gave fewer than 2 dated facts from the last 12 months; discovery 1 a day only when fewer than 5 new companies were found | Same as free, plus that one search |
+| `deep` | up to 3 per company (`MAX_SEARCHES_PER_COMPANY`), discovery 3 a day | Same, plus news and LinkedIn posts in search results |
 
-| Call | Input tokens | Output tokens | Searches |
+Any single company can be deep-researched from its page ("Deep research (~₹3)", `POST /api/companies/:id/deep-research`); the email is then rewritten from the new brief. All caps (per company, per day) are counted from the recorded usage in `api_usage`, so a retry or a second run never pays twice. A per-company lock stops the worker and the CLI from researching the same company at once. Web fetch pages are capped at 3,000 tokens (`WEB_FETCH_MAX_CONTENT_TOKENS`), page excerpts at 2,000 characters each in free/lean, research notes at 1,500 output tokens; system prompts are cached. Every request stays far below 100k input tokens. The fact checker runs only when the code rules and source checks have passed, so a draft that will be rewritten anyway costs no checker call.
+
+### Cost per mode (all Haiku 5.5)
+
+From the live `api_usage` table before this change (deep mode, 6 companies over 2 runs): research 18 searches ($0.18) + $0.02 tokens, discovery 6 searches ($0.06) + $0.005 tokens, writing + checking $0.01. Per company that is 3 searches ($0.030) + $0.0033 research tokens + $0.0017 write/check = **$0.035**, and discovery is $0.0325 a day. Search was 86% of the bill. Free and lean drop the searches; their token figures are estimates from the smaller pages and output caps.
+
+| Per company | free | lean | deep |
 |---|---|---|---|
-| Discovery (once a day) | 12,000 + 2,500 | 1,500 + 900 | 3 |
-| Research notes | 38,000 | 1,800 | 3 |
-| Research to JSON | 6,000 | 1,400 | 0 |
-| Write email | 5,000 | 900 | 0 |
-| Fact check | 4,500 | 700 | 0 |
+| Searches | 0 | 0.5 on average × $0.01 = $0.005 | 3 × $0.01 = $0.030 |
+| Research tokens | $0.0025 | $0.0028 | $0.0033 |
+| Write + check tokens | $0.0017 | $0.0017 | $0.0017 |
+| **Total** | **$0.0042 (₹0.37)** | **$0.0095 (₹0.84)** | **$0.035 (₹3.08)** |
+| Discovery per day | $0 | about $0.005 | $0.033 |
 
-| Per company | All Haiku 5.5 (default) | Sonnet 5.5 for writing + checking |
-|---|---|---|
-| Searches (3 x $0.01) | $0.030 | $0.030 |
-| Research tokens | $0.006 | $0.006 |
-| Write + check tokens | $0.002 | $0.035 |
-| **Total per company** | **about $0.038 (₹3.3)** | **about $0.071 (₹6.3)** |
-| With one regeneration | about $0.040 | about $0.106 |
+| Per month (30 days) | free | lean | deep |
+|---|---|---|---|
+| 5 a day | 5 × $0.0042 × 30 = **$0.63 (₹55)** | (5 × $0.0095 + $0.005) × 30 = $1.58 (₹139) | (5 × $0.035 + $0.033) × 30 = $6.24 (₹549) |
+| 25 a day (default) | 25 × $0.0042 × 30 = **$3.15 (₹277)** | (25 × $0.0095 + $0.005) × 30 = $7.28 (₹640) | (25 × $0.035 + $0.033) × 30 = $27.24 (₹2,397) |
 
-| Per day at 5 companies | All Haiku 5.5 (default) | Sonnet for writing |
-|---|---|---|
-| 5 companies + discovery ($0.033) | about $0.22 to $0.25 (**about ₹20 to ₹22**) | about $0.39 (about ₹34) |
-| Per month (30 days) | **about ₹600 to ₹670** | about ₹1,000 |
-
-Web search is about 80% of the bill (18 searches a day is $0.18). Token costs on Haiku are close to zero. These are estimates: search results and fetched pages vary in size. The dashboard records the real `usage` from every API response (input and output tokens, `web_search_requests`). It shows the actual spend per company (on each card and company page), per day, and the average per company on the Settings page.
+The Settings page shows these estimates for the current companies-per-day (`GET /api/settings` → `researchModes`), next to the real spend recorded from every API response (input and output tokens, `web_search_requests`). A regeneration adds about $0.002. Sonnet 5.5 for writing + checking adds about $0.03 per company.
 
 To switch models, use the Settings page ("All Haiku 5.5" or "Sonnet 5.5 for writing + checking"), or set `MODEL_DISCOVER`, `MODEL_RESEARCH`, `MODEL_WRITER` and `MODEL_CHECKER`. Sonnet 5.5 requests use the server-side refusal fallback (`fallbacks: "default"`). Haiku 5.5 has no server-side fallback, so a refused Haiku request fails, and the company is retried on the next run.
 
@@ -187,7 +218,7 @@ To switch models, use the Settings page ("All Haiku 5.5" or "Sonnet 5.5 for writ
 * **Public contacts only.** An address is used only if it is written on a page whose URL is stored with it. Email patterns are never guessed (no `firstname@company.com`). There is no LinkedIn login or scraping with anyone's account. LinkedIn is seen only through public search results.
 * **Polite fetching.** robots.txt is respected, the user agent is generic (`JobResearchBot/1.0`), requests to one site are at least 2 seconds apart, private and loopback addresses are blocked, and responses are capped in size.
 * **Facts are sourced.** Every company fact keeps its URL. Facts about Kartik come only from `profile.json`. Unsourced facts are dropped, and the checker blocks invented claims.
-* **Daily cap.** `DAILY_LIMIT` (default 5) companies per day.
+* **Daily cap.** `DAILY_LIMIT` (default 25) companies per day.
 * **Suppression.** "not interested", "no openings", "unsubscribe" or "stop" in a reply puts the domain on a permanent do-not-contact list. You can also add domains by hand. A suppressed domain is never rediscovered, written to or drafted to. At most one follow-up is sent per company, and never after a reply.
 * **Secrets.** `.env` and `data/profile.json` are gitignored. The Gmail refresh token is stored encrypted (AES-256-GCM, `TOKEN_ENC_KEY`). The dashboard password is hashed (scrypt) in memory. Sessions are signed, HttpOnly, SameSite=Strict cookies, and state-changing API calls need a custom header.
 * **No accidental real calls.** Without `ANTHROPIC_API_KEY`, or with `MOCK_MODE=1`, every provider is a mock. Tests block all outbound network access.
@@ -196,13 +227,13 @@ To switch models, use the Settings page ("All Haiku 5.5" or "Sonnet 5.5 for writ
 
 ```
 src/
-  pipeline/   discover, research, contact, writer, rules, checker, drafts, tracker, run, prompts, match
+  pipeline/   discover, research, score, contact, writer, rules, checker, drafts, tracker, run, prompts, match
   providers/  llm (anthropic + mock), http (polite fetcher + mock), gmail (Google + mock)
-  sources/    ats.js (Greenhouse, Lever, Ashby), hn.js
+  sources/    ats.js (Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee), hn.js, remote.js, funding.js, alerts.js
   server/     Express app + auth        worker/  scheduler + job loop      jobs/  queue
 migrations/   SQL migrations            public/  dashboard (plain HTML/CSS/JS ES modules)
   resume/     parse, tailor, validate, render the per-job resume PDF
-config/seed-companies.json              fixtures/  offline data for tests and the demo
+data/seed-companies.json                fixtures/  offline data for tests and the demo (feeds/, alerts/)
 scripts/      build-profile, build-fixtures, seed-demo
-test/         node:test suites against Postgres (86 tests)
+test/         node:test suites against Postgres (107 tests)
 ```

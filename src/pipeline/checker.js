@@ -1,7 +1,7 @@
 // Fact checker. Two layers:
 //  1. Deterministic grounding in code: numbers and technologies in first-person sentences must appear in
 //     profile.json; in other sentences they must appear in the sourced brief or the profile.
-//  2. An LLM pass lists every claim; code then verifies each one: company claims must cite a URL that is in
+//  2. Only when layer 1 and the writing rules pass: an LLM pass lists every claim; code then verifies each one: company claims must cite a URL that is in
 //     the brief, candidate claims must quote text that really is in profile.json.
 import { providers } from '../providers/index.js';
 import { recordUsage } from '../lib/store.js';
@@ -68,7 +68,9 @@ function inProfile(evidence, pStrings) {
   });
 }
 
-export async function checkEmail({ companyId, company, brief, subject, text, writerClaims = [], jobPost = null, model }) {
+// rulesPassed: result of the writing rules (rules.js). The paid LLM pass runs only when every code check passed;
+// a draft that code already rejects will be regenerated anyway, so paying to check it would be wasted.
+export async function checkEmail({ companyId, company, brief, subject, text, writerClaims = [], jobPost = null, model, rulesPassed = true }) {
   const { llm } = await providers();
   const profile = loadProfile();
   const pStrings = profileStrings(profile);
@@ -77,6 +79,10 @@ export async function checkEmail({ companyId, company, brief, subject, text, wri
 
   for (const c of writerClaims) {
     if (!sources.has(cleanUrl(c.source_url))) issues.push({ rule: 'company_claim_source', detail: `Writer cited a URL that is not in the brief for: "${c.claim}"` });
+  }
+
+  if (issues.length || !rulesPassed) {
+    return { passed: false, issues, claims: [], model, llm_skipped: true, checked_at: new Date().toISOString() };
   }
 
   const facts = briefFacts(brief).map((f) => `- ${f.text}${f.date ? ` (${f.date})` : ''} [${f.source_url}]`).join('\n');

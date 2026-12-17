@@ -1,6 +1,6 @@
 // Review screen for one company: email editor with live rule checks, why this company, the tailored resume, history.
-import { el, icon, api, header, modeChips, statusPill, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce } from './app.js?v=20261218a';
-import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218a';
+import { el, icon, api, header, modeChips, statusPill, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce } from './app.js?v=20261218b';
+import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218b';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -236,10 +236,30 @@ function actionsBar(email) {
 function whyCard() {
   const b = D.research?.brief;
   const post = D.jobPosts[0];
-  const parts = [el('h2', { text: 'Why this company' })];
+  const c = D.company;
+  const parts = [el('div', { class: 'row', style: 'justify-content:space-between' }, el('h2', { text: 'Why this company' }),
+    c.track === 'funded' ? el('span', { class: 'pill tone-accent', text: 'Funded' }) : el('span', { class: 'pill tone-neutral', text: 'Job' }))];
+  const f = c.funding;
+  if (c.track === 'funded' && f) {
+    parts.push(el('h3', { text: 'Recent funding' }),
+      el('div', { class: 'fact' }, [f.amount, f.round && `${f.round} round`].filter(Boolean).join(', ') || 'Funding round', f.investors ? ` led by ${f.investors}` : '',
+        f.date ? el('span', { class: 'date', text: fmtDate(f.date) }) : null,
+        f.url ? el('a', { class: 'src', href: f.url, target: '_blank', rel: 'noopener noreferrer', text: f.publisher || hostOf(f.url) || 'article' }) : null),
+      f.title ? el('p', { class: 'small muted', text: f.title }) : null,
+      el('p', { class: 'small muted', text: 'No job post: the email congratulates them on the round and asks to join as an engineer.' }));
+  }
   if (post) {
-    parts.push(el('h3', { text: 'Job post' }), el('div', { class: 'fact' }, extLink(post.url, post.title), post.location ? el('span', { class: 'date', text: post.location }) : null),
+    const alert = post.source?.startsWith('alert:') ? post.source.slice(6) : null;
+    parts.push(el('h3', { text: 'Job post' }), el('div', { class: 'fact' }, alert ? post.title : extLink(post.url, post.title), post.location ? el('span', { class: 'date', text: post.location }) : null),
+      alert ? el('p', { class: 'row small' }, el('span', { class: 'pill tone-neutral', text: `From a ${alert[0].toUpperCase()}${alert.slice(1)} job alert` }),
+        el('a', { class: 'btn small', href: post.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Apply link')) : null,
+      post.posted_at ? el('p', { class: 'small muted', text: `Posted ${fmtDate(post.posted_at)}` }) : null,
       post.match_reason ? el('p', { class: 'small muted', text: post.match_reason }) : null);
+  }
+  const sb = c.score_breakdown;
+  if (sb?.parts?.length) {
+    parts.push(el('details', {}, el('summary', { class: 'small', style: 'cursor:pointer', text: `Ranking score ${sb.total ?? c.score}` }),
+      el('ul', { class: 'small' }, sb.parts.map((x) => el('li', {}, el('b', { text: `${x.points > 0 ? '+' : ''}${x.points} ` }), x.why)))));
   }
   if (!b) {
     parts.push(el('p', { class: 'muted', text: 'Not researched yet.' }));
@@ -252,6 +272,8 @@ function whyCard() {
   if (b.tech_stack?.length) parts.push(el('h3', { text: 'Tech stack' }), el('p', { class: 'small' }, b.tech_stack.map((t, i) => [i ? ', ' : '', el('a', { href: t.source_url, target: '_blank', rel: 'noopener noreferrer', text: t.name })])));
   const links = [b.linkedin_url && extLink(b.linkedin_url, 'LinkedIn'), b.github_url && extLink(b.github_url, 'GitHub'), (b.careers_url || D.company.careers_url) && extLink(b.careers_url || D.company.careers_url, 'Careers')].filter(Boolean);
   if (links.length) parts.push(el('p', { class: 'row small' }, links));
+  const deep = deepButton();
+  parts.push(el('p', { class: 'row small muted' }, `Research depth: ${D.research.mode || 'deep'}.`, deep));
   parts.push(contactBlock());
   const email = initialEmail();
   if (email?.checker) parts.push(checkerBlock(email.checker));
@@ -453,6 +475,21 @@ async function skip(btn) {
 async function unskip(btn) {
   const out = await act(btn, 'Restoring', () => api('POST', `/api/companies/${companyId}/unskip`), { ok: 'Back in the queue', fail: 'Could not undo' });
   if (out) await load();
+}
+
+// Spend search money on this one company: up to 3 web searches, then the email is rewritten from the new brief.
+const DEEP_STAGES = ['found', 'researched', 'contact_found', 'no_contact', 'email_ready'];
+function deepButton() {
+  const e = initialEmail();
+  if (D.research?.mode === 'deep' || !DEEP_STAGES.includes(D.company.stage) || (e && e.status !== 'ready')) return null;
+  return el('button', { type: 'button', class: 'small', title: 'Up to 3 web searches for news and posts about this company, then the email is rewritten. About $0.035.', onclick: deepResearch }, icon('search'), 'Deep research (~₹3)');
+}
+
+async function deepResearch(ev) {
+  const btn = ev.currentTarget;
+  if (dirty && !(await confirmDialog({ title: 'Discard your edits?', body: 'Deep research rewrites the email from the new research.', confirm: 'Discard and research', danger: true }))) return;
+  const out = await act(btn, 'Starting', () => api('POST', `/api/companies/${companyId}/deep-research`), { ok: (r) => `Deep research started (about ${inr(r.estimate_usd, D.usd_to_inr)})` });
+  if (out) { dirty = false; setTimeout(async () => { await load(); watch(); }, 1200); }
 }
 
 async function retry(btn, msg = 'Started again') {

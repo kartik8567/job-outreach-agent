@@ -82,7 +82,7 @@ test('home returns the run status, spend vs budget, the needs-you queue and the 
   assert.equal(h.gmail.connected, true);
   assert.equal(typeof h.worker.alive, 'boolean');
   assert.ok(h.run.nextRunAt);
-  assert.equal(h.run.dailyLimit, 5);
+  assert.equal(h.run.dailyLimit, 25);
   assert.ok(h.spend.todayUsd > 0);
   assert.equal(h.spend.monthlyBudgetUsd, 9);
   assert.ok(h.needs.some((n) => n.kind === 'review' || n.kind === 'check'));

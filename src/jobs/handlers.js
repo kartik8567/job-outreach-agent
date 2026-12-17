@@ -1,5 +1,5 @@
 // What each job type does. Shared by the worker and the dashboard's "run now" buttons.
-import { runPipeline, processCompany } from '../pipeline/run.js';
+import { runPipeline, processCompany, deepResearch } from '../pipeline/run.js';
 import { discover } from '../pipeline/discover.js';
 import { syncGmail, prepareFollowups } from '../pipeline/tracker.js';
 import { autoDraftReady } from '../pipeline/drafts.js';
@@ -10,5 +10,6 @@ export const handlers = {
   pipeline: (p) => runPipeline({ limit: p.limit, withDiscover: p.discover !== false }),
   discover: () => discover(),
   process_company: async (p) => ({ stage: await processCompany(p.companyId), drafts: await autoDraftReady() }),
+  deep_research: async (p) => ({ ...(await deepResearch(p.companyId)), drafts: await autoDraftReady() }),
   sync_gmail: async () => ({ sync: await syncGmail(), followups: await prepareFollowups() }),
 };

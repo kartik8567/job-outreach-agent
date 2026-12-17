@@ -4,6 +4,7 @@ import { query } from '../db/pool.js';
 import { getSettings, logEvent, withLock } from '../lib/store.js';
 import { log } from '../lib/log.js';
 import { discover } from './discover.js';
+import { scoreCandidates } from './score.js';
 import { researchCompany } from './research.js';
 import { findContact } from './contact.js';
 import { writeEmail } from './writer.js';
@@ -48,19 +49,47 @@ async function advance(companyId) {
   return null;
 }
 
-// Picks up to `limit` companies: unfinished ones first, then the newest found ones.
-export async function selectCompanies(limit) {
-  const { rows } = await query(
-    `SELECT c.id FROM companies c
-     WHERE c.stage IN ('found','researched','contact_found') AND c.attempts < $2
-       AND NOT EXISTS (SELECT 1 FROM suppression s WHERE s.domain = c.domain)
-     ORDER BY CASE c.stage WHEN 'contact_found' THEN 0 WHEN 'researched' THEN 1 ELSE 2 END,
-       (SELECT bool_or(j.match_reason ILIKE '%freshers%') FROM job_posts j WHERE j.company_id=c.id) DESC NULLS LAST,
-       c.created_at DESC
-     LIMIT $1`,
-    [limit, MAX_ATTEMPTS],
-  );
-  return rows.map((r) => r.id);
+// "Deep research this one": re-research a single company with web search (deep mode, up to 3 searches,
+// minus any already spent on it), then carry it forward again (contact, email). Refused once the email is in
+// Gmail, because a new brief could not change that draft.
+export const DEEP_ALLOWED_STAGES = ['found', 'researched', 'contact_found', 'no_contact', 'email_ready'];
+export async function deepResearch(companyId) {
+  return withLock(`company:${companyId}`, async () => {
+    const { rows: [c] } = await query('SELECT id, stage FROM companies WHERE id=$1', [companyId]);
+    if (!c) throw new Error('Company not found');
+    if (!DEEP_ALLOWED_STAGES.includes(c.stage)) throw new Error('The email is already in Gmail; deep research would not change it');
+    const { rows: [e] } = await query("SELECT status FROM emails WHERE company_id=$1 AND kind='initial'", [companyId]);
+    if (e && e.status !== 'ready') throw new Error('The email is already in Gmail; deep research would not change it');
+    await query('UPDATE companies SET attempts=0, last_error=NULL WHERE id=$1', [companyId]);
+    await logEvent(companyId, 'deep_research', { from_stage: c.stage });
+    const r = await researchCompany(companyId, { mode: 'deep' });
+    return { research: { mode: r.mode, searches: r.searches }, stage: await advance(companyId) };
+  }, { ttlSeconds: 1200, onBusy: () => ({ busy: true }) });
+}
+
+// Picks up to `limit` companies: unfinished ones first, then the best-scored ones (see score.js).
+// Split between tracks: up to `funded` recently funded startups, the rest from job posts; a track with too
+// few candidates leaves its places to the other. One company is one lead, so a company is never picked twice.
+export async function selectCompanies(limit, { funded = 0 } = {}) {
+  await scoreCandidates();
+  const pick = async (track, n, exclude = []) => {
+    if (n <= 0) return [];
+    const { rows } = await query(
+      `SELECT c.id FROM companies c
+       WHERE c.stage IN ('found','researched','contact_found') AND c.attempts < $2
+         AND ($3::text IS NULL OR c.track = $3) AND NOT (c.id = ANY($4::bigint[]))
+         AND NOT EXISTS (SELECT 1 FROM suppression s WHERE s.domain = c.domain)
+       ORDER BY CASE c.stage WHEN 'contact_found' THEN 0 WHEN 'researched' THEN 1 ELSE 2 END,
+         c.score DESC, c.created_at DESC
+       LIMIT $1`,
+      [n, MAX_ATTEMPTS, track, exclude],
+    );
+    return rows.map((r) => r.id);
+  };
+  const f = await pick('funded', Math.min(funded, limit));
+  const j = await pick('job', limit - f.length, f);
+  const rest = await pick(null, limit - f.length - j.length, [...f, ...j]);
+  return [...j, ...f, ...rest];
 }
 
 export async function runPipeline({ limit, withDiscover = true, withSync = true } = {}) {
@@ -68,7 +97,7 @@ export async function runPipeline({ limit, withDiscover = true, withSync = true 
   const n = Number.isInteger(limit) ? limit : settings.dailyLimit;
   const report = { limit: n };
   if (withDiscover) report.discover = await discover();
-  const ids = await selectCompanies(n);
+  const ids = await selectCompanies(n, { funded: Math.min(settings.fundedPerDay ?? 0, n) });
   report.processed = [];
   for (const id of ids) report.processed.push({ id, stage: await processCompany(id) });
   report.drafts = await autoDraftReady();

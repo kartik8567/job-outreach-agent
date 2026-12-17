@@ -23,7 +23,10 @@ function locationMatch(loc, locations, { isRemote = false, country = null } = {}
       const remote = isRemote || /\bremote\b|work from home|wfh|anywhere/i.test(text);
       const india = /\bindia\b|\bIN\b|\bapac\b|\basia\b|anywhere|worldwide|global/i.test(text) || country === 'IN' || country === 'India';
       const otherCountry = /\b(us|usa|united states|uk|europe|eu|canada|germany|emea|latam|americas)\b/i.test(text) && !/\bindia\b/i.test(text);
-      if (remote && (india || !otherCountry) && !otherCountry) return `remote (${text || 'India'})`;
+      // Remote counts only when India is allowed: India/APAC/Asia/worldwide is named, or nothing but "remote" is
+      // written. "Remote - Colombia" or "Remote, United Kingdom" means remote within that country.
+      const bare = !text.replace(/\b(remote|fully remote|100% remote|work from home|wfh|hybrid|anywhere)\b|[^a-z]/gi, '').trim();
+      if (remote && !otherCountry && (india || bare)) return `remote (${text || 'India'})`;
       continue;
     }
     if (re.test(text)) return text;
@@ -59,4 +62,16 @@ export function matchJob({ title, location, description, isRemote, country }, se
   else if (years != null) parts.push(`asks for ${years}+ years`);
   else parts.push('no seniority requirement stated');
   return { ok: true, reason: parts.join('; '), fresher };
+}
+
+// Freshness: posts older than maxDays are dropped; posts without a date are kept (ranked lower).
+export const MAX_POST_AGE_DAYS = 30;
+export function postAgeDays(postedAt, now = new Date()) {
+  if (!postedAt) return null;
+  const d = new Date(postedAt);
+  return Number.isNaN(d.getTime()) ? null : (now - d) / 864e5;
+}
+export function isFresh(postedAt, { now = new Date(), maxDays = MAX_POST_AGE_DAYS } = {}) {
+  const age = postAgeDays(postedAt, now);
+  return age == null || age <= maxDays;
 }

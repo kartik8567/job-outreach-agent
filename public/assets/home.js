@@ -1,5 +1,5 @@
 // Today: run status, what needs Kartik, then the pipeline board.
-import { el, icon, api, header, modeChips, statusPill, toast, act, confirmDialog, formDialog, skeleton, emptyState, usd, inr, fmtTime, rel, withBusy, meter, revealOnce } from './app.js?v=20261218a';
+import { el, icon, api, header, modeChips, statusPill, toast, act, confirmDialog, formDialog, skeleton, emptyState, usd, inr, fmtTime, rel, withBusy, meter, revealOnce } from './app.js?v=20261218b';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -98,14 +98,21 @@ async function retry(btn, n) {
   if (out) setTimeout(load, 1500);
 }
 
+// Which list a company came from: a job post, or a recent funding round (no job post).
+function trackPill(track) {
+  return track === 'funded'
+    ? el('span', { class: 'pill tone-accent', title: 'Recently funded startup. The email congratulates them on the round; it does not mention a job post.' }, 'Funded')
+    : el('span', { class: 'pill tone-neutral', title: 'Found through a job post' }, 'Job');
+}
+
 function board(h) {
   const cols = h.columns.map((c) => el('section', { class: `col col-${c.key}`, 'aria-label': `${c.title}, ${c.items.length}` },
     el('header', {}, el('span', { text: c.title }), el('span', { class: 'n', text: c.items.length })),
     el('div', { class: 'items', 'data-col': c.key },
       c.items.length ? c.items.map((r) => el('a', { class: 'tile', href: `/company/${r.id}`, title: [r.name, r.job_title || r.domain].filter(Boolean).join(' - ') },
         el('div', { class: 'name', text: r.name }),
-        el('div', { class: 'sub', text: r.job_title || r.domain || 'No job post' }),
-        statusPill(r.status))) : el('div', { class: 'empty', text: c.key === 'found' ? 'New companies appear here after discovery.' : 'Nothing here yet.' }))));
+        el('div', { class: 'sub', text: r.track === 'funded' ? [r.funding_round && `Raised: ${r.funding_round}`, r.domain].filter(Boolean).join(' · ') : r.job_title || r.domain || 'No job post' }),
+        el('div', { class: 'row', style: 'gap:6px' }, statusPill(r.status), trackPill(r.track)))) : el('div', { class: 'empty', text: c.key === 'found' ? 'New companies appear here after discovery.' : 'Nothing here yet.' }))));
   return el('div', { class: 'board', tabindex: 0, 'aria-label': 'Pipeline board' }, cols);
 }
 

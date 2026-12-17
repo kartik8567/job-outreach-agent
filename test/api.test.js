@@ -77,9 +77,10 @@ test('company page data, edit + regenerate email, draft, outcome', async () => {
   assert.equal((await call('POST', `/api/companies/${id}/outcome`, { outcome: 'hired!' }, h)).status, 400);
 });
 
-test('settings: defaults are all Haiku and 5 a day; presets and validation', async () => {
+test('settings: defaults are all Haiku, 25 a day (10 funded) and free research; presets and validation', async () => {
   const s = await (await call('GET', '/api/settings')).json();
-  assert.equal(s.settings.dailyLimit, 5);
+  assert.equal(s.settings.dailyLimit, 25);
+  assert.equal(s.settings.fundedPerDay, 10);
   assert.deepEqual(Object.values(s.settings.models), Array(4).fill('claude-haiku-5-5'));
   const h = { 'x-requested-with': 'fetch' };
   const r = await call('PUT', '/api/settings', { preset: 'sonnet-writing' }, h);

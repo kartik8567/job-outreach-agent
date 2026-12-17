@@ -64,14 +64,17 @@ export async function writeEmail(companyId, { force = false } = {}) {
 
   const profile = loadProfile();
   const items = pickItems(brief, profileItems(profile), profile);
-  const role = jobPost?.title || settings.targetRoles[0];
+  const funded = company.track === 'funded';
+  const role = funded ? 'backend / full-stack engineer' : (jobPost?.title || settings.targetRoles[0]);
   const sig = signature(profile);
   const model = settings.models.writer;
   const facts = briefFacts(brief).map((f) => `- ${f.text}${f.date ? ` (${f.date})` : ''} [source: ${f.source_url}]`).join('\n');
   const basePrompt = [
     `Company: ${company.name} (${company.website})`,
     `Contact: ${contact.email}${contact.name ? `, name: ${contact.name}` : ' (no name; greet the team)'}${contact.role ? `, ${contact.role}` : ''}`,
-    `Role: ${role}${jobPost ? ` (job post: "${jobPost.title}", ${jobPost.url})` : ' (no specific job post)'}`,
+    funded
+      ? `Track: funded. They recently raised money${company.funding?.round ? ` (${company.funding.round}${company.funding.amount ? `, ${company.funding.amount}` : ''}, ${company.funding.date})` : ''}. There is no job post: ask to join the engineering team as a ${role}.`
+      : `Role: ${role}${jobPost ? ` (job post: "${jobPost.title}", ${jobPost.url})` : ' (no specific job post)'}`,
     '', 'Research brief (use only these company facts, cite the source URL for each one you use):', facts,
     '', 'Suggested hooks:', ...(brief.hooks || []).map((h) => `- ${h.hook}`),
     '', 'Resume items you may use (only these facts about the candidate; pick the 1 or 2 most relevant):',
@@ -88,14 +91,14 @@ export async function writeEmail(companyId, { force = false } = {}) {
     const out = await llm.run('write_email', {
       model, system: WRITER_SYSTEM, schema: EMAIL_SCHEMA, effort: 'medium',
       prompt: feedback ? `${basePrompt}\n\nYour previous draft failed these checks. Fix every one:\n${feedback}` : basePrompt,
-      input: { company, brief, items, jobPost, contact, role, attempt, feedback },
+      input: { company, brief, items, jobPost: funded ? null : jobPost, contact, role, attempt, feedback, track: company.track || 'job' },
     });
     await recordUsage({ companyId, stage: 'writer', model, ...out.usage });
     const subject = String(out.json.subject || '').trim();
     const { text, body } = assembleBody(out.json.body, sig);
-    const rules = checkRules({ subject, body, signature: sig });
+    const rules = checkRules({ subject, body, signature: sig, track: company.track || 'job' });
     const checker = await checkEmail({
-      companyId, company, brief, subject, text, writerClaims: out.json.company_claims || [], jobPost, model: settings.models.checker,
+      companyId, company, brief, subject, text, writerClaims: out.json.company_claims || [], jobPost: funded ? null : jobPost, model: settings.models.checker, rulesPassed: rules.passed,
     });
     result = { subject, body, rules, checker, model: out.model || model };
     if (rules.passed && checker.passed) break;
@@ -124,7 +127,8 @@ export async function saveEditedEmail(emailId, { subject, body }) {
   if (!e) throw new Error('Email not found');
   if (e.status !== 'ready') throw new Error('Already a Gmail draft; edit it in Gmail');
   const sig = signature(loadProfile());
-  const rules = checkRules({ subject, body, signature: sig, kind: e.kind });
+  const { rows: [co] } = await query('SELECT track FROM companies WHERE id=$1', [e.company_id]);
+  const rules = checkRules({ subject, body, signature: sig, kind: e.kind, track: co?.track || 'job' });
   const { rows: [out] } = await query(
     `UPDATE emails SET subject=$2, body=$3, rules=$4, needs_review=$5, checker = COALESCE(checker, '{}'::jsonb) || '{"edited_by_user": true}'::jsonb, updated_at=now()
      WHERE id=$1 RETURNING *`,
