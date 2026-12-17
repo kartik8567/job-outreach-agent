@@ -126,7 +126,7 @@ export function tailorResume(base, { jobTitle = '', jobText = '', stack = [] } =
   const projects = ranked.slice(0, keep);
   const left = base.projects.filter((p) => !projects.includes(p)).map((p) => p.name);
   if (projects.map((p) => p.id).join() !== base.projects.slice(0, keep).map((p) => p.id).join() || left.length) {
-    changes.push({ kind: 'projects', text: `Projects shown: ${projects.map((p) => p.name).join(', ')}${left.length ? `. Left out: ${left.join(', ')}` : ''}` });
+    changes.push({ kind: 'projects', text: `Projects shown: ${projects.map((p) => p.name).join('; ')}${left.length ? `. Left out: ${left.join('; ')}` : ''}` });
   }
 
   const resume = { ...base, summary, skills, experience, projects };
