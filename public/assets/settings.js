@@ -1,5 +1,5 @@
 // Settings: Gmail, schedule and limits, targets, models and budget, resume, do-not-contact list.
-import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, usd, inr, fmtDate } from './app.js';
+import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, usd, inr, fmtDate } from './app.js?v=20261217b';
 
 const chips = header('settings');
 const main = document.getElementById('main');

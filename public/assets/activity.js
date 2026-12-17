@@ -1,5 +1,5 @@
 // Activity: what the system did and spent, day by day.
-import { el, icon, api, header, modeChips, skeleton, emptyState, usd, inr, fmtTime } from './app.js';
+import { el, icon, api, header, modeChips, skeleton, emptyState, usd, inr, fmtTime } from './app.js?v=20261217b';
 
 const chips = header('activity');
 const main = document.getElementById('main');

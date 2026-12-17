@@ -1,5 +1,5 @@
 // Today: run status, what needs Kartik, then the pipeline board.
-import { el, icon, api, header, modeChips, statusPill, toast, act, confirmDialog, formDialog, skeleton, emptyState, usd, inr, fmtTime, rel, withBusy } from './app.js';
+import { el, icon, api, header, modeChips, statusPill, toast, act, confirmDialog, formDialog, skeleton, emptyState, usd, inr, fmtTime, rel, withBusy } from './app.js?v=20261217b';
 
 const chips = header('home');
 const main = document.getElementById('main');

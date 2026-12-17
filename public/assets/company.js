@@ -1,6 +1,6 @@
 // Review screen for one company: email editor with live rule checks, why this company, the tailored resume, history.
-import { el, icon, api, header, modeChips, statusPill, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil } from './app.js';
-import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js';
+import { el, icon, api, header, modeChips, statusPill, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil } from './app.js?v=20261217b';
+import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261217b';
 
 const chips = header('home');
 const main = document.getElementById('main');
