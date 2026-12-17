@@ -6,17 +6,20 @@
   "private": true,
   "license": "MIT",
   "author": "Kartik Kuhar",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
-    "start": "node src/server.js",
-    "worker": "node src/worker/index.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "worker": "node --env-file-if-exists=.env src/worker/index.js",
     "migrate": "node src/db/migrate.js",
-    "seed:demo": "node scripts/seed-demo.js",
+    "seed:demo": "node --env-file-if-exists=.env scripts/seed-demo.js",
     "build-profile": "node scripts/build-profile.js",
-    "pipeline": "node src/cli.js pipeline",
-    "discover": "node src/cli.js discover",
-    "sync-gmail": "node src/cli.js sync-gmail",
-    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\""
+    "pipeline": "node --env-file-if-exists=.env src/cli.js pipeline",
+    "discover": "node --env-file-if-exists=.env src/cli.js discover",
+    "sync-gmail": "node --env-file-if-exists=.env src/cli.js sync-gmail",
+    "test": "node --test --test-concurrency=1 --import ./test/setup-env.js \"test/**/*.test.js\"",
+    "build-fixtures": "node scripts/build-fixtures.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

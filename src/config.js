@@ -16,7 +16,7 @@ export const MODEL_PRESETS = {
 
 export const config = {
   port: int(env.PORT, 8209),
-  databaseUrl: env.DATABASE_URL || 'postgres://outreach:outreach@localhost:5649/outreach',
+  databaseUrl: env.DATABASE_URL || 'postgres://outreach:outreach@127.0.0.1:5649/outreach',
   publicBaseUrl: (env.PUBLIC_BASE_URL || 'http://localhost:8209').replace(/\/$/, ''),
   anthropicApiKey: env.ANTHROPIC_API_KEY || '',
   // Mock mode is on when asked for, or whenever there is no API key: the app never calls real APIs by accident.
