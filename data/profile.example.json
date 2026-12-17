@@ -1,0 +1,198 @@
+{
+  "name": "Kartik",
+  "target": "Backend, full-stack and software engineer roles (fresher, 0-2 years)",
+  "contact": {
+    "phone": "+91 90000 00000",
+    "email": "kartik.example@gmail.com",
+    "linkedin": "linkedin.com/in/kartik-kuhar",
+    "github": "github.com/kartik8567"
+  },
+  "summary": "Full-stack developer who has built and shipped web apps that sales, marketing and operations teams use every day. I work mostly with Node.js, TypeScript, React/Next.js, Python and PostgreSQL, and I have built LLM features, WhatsApp and payment integrations, and Dockerised services ready for the cloud.",
+  "skills": {
+    "Languages": [
+      "JavaScript",
+      "TypeScript",
+      "Python",
+      "SQL",
+      "C++"
+    ],
+    "Backend": [
+      "Node.js",
+      "Express",
+      "FastAPI",
+      "Flask",
+      "PHP",
+      "REST APIs",
+      "webhooks",
+      "microservices",
+      "background jobs and queues",
+      "Redis caching",
+      "JWT/OAuth/OTP authentication"
+    ],
+    "Frontend": [
+      "React",
+      "Next.js",
+      "HTML",
+      "CSS",
+      "Tailwind CSS",
+      "Progressive Web Apps"
+    ],
+    "Databases": [
+      "PostgreSQL",
+      "MySQL",
+      "MongoDB",
+      "Redis",
+      "schema design",
+      "indexing",
+      "transactions"
+    ],
+    "Cloud and DevOps": [
+      "AWS (EC2, S3, ECS, RDS, Lambda)",
+      "Google Cloud",
+      "Docker",
+      "Kubernetes (basics)",
+      "GitHub Actions CI/CD",
+      "Nginx",
+      "Linux"
+    ],
+    "AI": [
+      "Claude and OpenAI APIs",
+      "RAG",
+      "vector search (pgvector)",
+      "AI agents and tool calling",
+      "prompt engineering",
+      "TensorFlow",
+      "scikit-learn",
+      "OpenCV"
+    ],
+    "CS Fundamentals": [
+      "Data Structures and Algorithms",
+      "OOP",
+      "DBMS",
+      "Operating Systems",
+      "Computer Networks",
+      "System Design"
+    ],
+    "Tools": [
+      "Git",
+      "GitHub",
+      "Postman",
+      "Jira",
+      "Agile/Scrum",
+      "WhatsApp Business API",
+      "Meta Graph API",
+      "Razorpay"
+    ]
+  },
+  "experience": [
+    {
+      "company": "360 Digital Transformation",
+      "dates": "Jul 2026 to Dec 2026",
+      "title": "Full-Stack Developer",
+      "location": null,
+      "bullets": [
+        "Built a RAG-based AI chatbot for the company website using the Claude API. It retrieves answers from a knowledge base of 5,000+ text chunks, shows course cards, takes callback requests and saves leads. It replaced a paid chat tool we were using before.",
+        "Built Sales Desk, a mobile-first CRM app for the sales team. It ranks each day's calls by priority, logs calls and recordings, drafts WhatsApp replies with AI, sends push notifications and emails a report to the manager every night.",
+        "Integrated the WhatsApp Business Cloud API: a shared team inbox, a dashboard, webhooks for incoming messages, template messages and automatic opt-out when someone replies STOP.",
+        "Built a lead pipeline that collects leads from website forms, Meta ads, the chatbot and webinars into one database, removes duplicates (1,832 records down to 903 real people) and builds the daily call list every 15 minutes.",
+        "Set up automated email and WhatsApp follow-ups with open and click tracking, weekly message limits, and bounce and unsubscribe checks before every send.",
+        "Built a prototype video platform in Next.js and PHP so students can watch class recordings without downloading or sharing them: OTP login, signed play tokens, AES-128 encrypted HLS streaming and a watermark.",
+        "Also built a Razorpay checkout integration, a class reminder and cancellation system, a certificate generator using headless Chrome, and Google Cloud labs for a university workshop."
+      ]
+    },
+    {
+      "company": "DeepThought CultureTech Ventures",
+      "dates": "Jan 2026 to Jun 2026",
+      "title": "Software and Automation Engineer Intern",
+      "location": "Hyderabad (Remote)",
+      "bullets": [
+        "Built an internal platform with a ticketing system for the whole company, so teams stopped tracking work by hand.",
+        "Built an AI content automation pipeline that cut production time from days to seconds and did the work of 4 full-time interns.",
+        "Wrote lead-generation scrapers for about 558 DSIR-recognised SMEs, with circuit breakers and session handling.",
+        "Automated CRM workflows, which cut manual data entry by 80%.",
+        "Designed LWIS (LinkedIn Weekly Intelligence System), an automated pipeline that sends a weekly competitor report."
+      ]
+    },
+    {
+      "company": "BTech Wallah",
+      "dates": "Aug 2024 to Sep 2024",
+      "title": "Machine Learning Engineer Trainee",
+      "location": null,
+      "bullets": [
+        "Training in supervised and unsupervised learning, CNNs and deploying ML models."
+      ]
+    }
+  ],
+  "projects": [
+    {
+      "name": "Sales Desk CRM",
+      "stack": [
+        "Node.js",
+        "Express",
+        "PostgreSQL",
+        "Docker",
+        "AWS S3"
+      ],
+      "bullets": [
+        "Moved the Sales Desk app to a production backend: Express API with role-based login, PostgreSQL with migrations, a separate worker for scheduled jobs, recordings stored on S3, Docker and GitHub Actions CI. Can be deployed on AWS ECS and RDS."
+      ]
+    },
+    {
+      "name": "RAG AI Chatbot",
+      "stack": [
+        "Node.js",
+        "PostgreSQL",
+        "pgvector",
+        "Claude API",
+        "Docker"
+      ],
+      "bullets": [
+        "Retrieval-augmented chatbot with hybrid search (BM25 keyword search plus vector embeddings in pgvector, merged with reciprocal rank fusion), answers that cite their sources, tool calling, streaming replies, rate limiting and an evaluation script that measures retrieval accuracy."
+      ]
+    },
+    {
+      "name": "Lead Engine and WhatsApp Inbox",
+      "stack": [
+        "Node.js",
+        "PostgreSQL",
+        "WhatsApp Cloud API",
+        "Docker"
+      ],
+      "bullets": [
+        "Lead collection from many sources with duplicate-safe webhooks, de-duplication and follow-up drips, plus a team WhatsApp inbox with verified webhooks, delivery status and a retrying send queue."
+      ]
+    },
+    {
+      "name": "BlazeEye, Fire Detection",
+      "stack": [
+        "Python",
+        "OpenCV"
+      ],
+      "bullets": [
+        "Detects fire in open fields in real time using edge analysis, motion and colour thresholds, and sends an alert early."
+      ]
+    },
+    {
+      "name": "SignalMind, Traffic Management",
+      "stack": [
+        "YOLOv5",
+        "OpenCV"
+      ],
+      "bullets": [
+        "Detects vehicles from camera feeds and adjusts traffic signal timings to reduce congestion."
+      ]
+    }
+  ],
+  "education": {
+    "institution": "Shri Vishwakarma Skill University",
+    "years": "2022 to 2026",
+    "degree": "B.Tech in Computer Science (AI/ML)",
+    "cgpa": "7.50",
+    "school": "12th CBSE (Science): 74.4% | 10th CBSE: 84.4%"
+  },
+  "achievements": [
+    "State Runner-Up, All India Skill Level Competition (Cyber Security). Participant, NSUET AI Hackathon.",
+    "Club Head, SVSU Tech Club. Organised Projects Mela, a university-wide project showcase with an external industry judge panel."
+  ],
+  "source": "resume.html"
+}
