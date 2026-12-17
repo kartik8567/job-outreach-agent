@@ -1,0 +1,26 @@
+{
+  "name": "job-outreach-agent",
+  "version": "1.0.0",
+  "description": "Researches companies hiring freshers, finds public hiring contacts and writes personalised, fact-checked outreach emails as Gmail drafts. It never sends email itself.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "author": "Kartik Kuhar",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/server.js",
+    "worker": "node src/worker/index.js",
+    "migrate": "node src/db/migrate.js",
+    "seed:demo": "node scripts/seed-demo.js",
+    "build-profile": "node scripts/build-profile.js",
+    "pipeline": "node src/cli.js pipeline",
+    "discover": "node src/cli.js discover",
+    "sync-gmail": "node src/cli.js sync-gmail",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\""
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "express": "^5.1.0",
+    "pg": "^8.16.0"
+  }
+}
