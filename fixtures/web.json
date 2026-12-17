@@ -143,13 +143,13 @@
   "body": "<!doctype html><html><head><title>About Shiplane</title></head><body><nav><a href=\"https://shiplane.example/about\">About</a> <a href=\"https://shiplane.example/careers\">Careers</a> <a href=\"https://shiplane.example/contact\">Contact</a> <a href=\"https://shiplane.example/blog\">Blog</a></nav><h1>About us</h1><p>Shiplane builds shipment tracking APIs for e-commerce brands. Brands use it to send customers live delivery updates from many courier partners.</p></body></html>"
  },
  "https://shiplane.example/careers": {
-  "body": "<!doctype html><html><head><title>Priya Nair is the Talent Lead at Shiplane</title></head><body><h1>Priya Nair is the Talent Lead at Shiplane</h1><p>undefined</p></body></html>"
+  "body": "<!doctype html><html><head><title>Careers at Shiplane</title></head><body><nav><a href=\"https://shiplane.example/about\">About</a> <a href=\"https://shiplane.example/careers\">Careers</a> <a href=\"https://shiplane.example/contact\">Contact</a> <a href=\"https://shiplane.example/blog\">Blog</a></nav><h1>Careers</h1><p>We are a remote team across India. Talk to Priya Nair, our Talent Lead, at <a href=\"mailto:priya@shiplane.example\">priya@shiplane.example</a>, or write to hiring@shiplane.example.</p></body></html>"
  },
  "https://shiplane.example/contact": {
   "body": "<!doctype html><html><head><title>Contact Shiplane</title></head><body><nav><a href=\"https://shiplane.example/about\">About</a> <a href=\"https://shiplane.example/careers\">Careers</a> <a href=\"https://shiplane.example/contact\">Contact</a> <a href=\"https://shiplane.example/blog\">Blog</a></nav><h1>Contact</h1><p>Sales: sales@shiplane.example</p></body></html>"
  },
  "https://shiplane.example/blog": {
-  "body": "<!doctype html><html><head><title>Shiplane blog</title></head><body><nav><a href=\"https://shiplane.example/about\">About</a> <a href=\"https://shiplane.example/careers\">Careers</a> <a href=\"https://shiplane.example/contact\">Contact</a> <a href=\"https://shiplane.example/blog\">Blog</a></nav><h1>Blog</h1><p><a href=\"https://shiplane.example/blog/webhook-retries\">added webhook retries with backoff to its tracking API</a></p><p><a href=\"https://shiplane.example/careers\">Priya Nair is the Talent Lead at Shiplane</a></p></body></html>"
+  "body": "<!doctype html><html><head><title>Shiplane blog</title></head><body><nav><a href=\"https://shiplane.example/about\">About</a> <a href=\"https://shiplane.example/careers\">Careers</a> <a href=\"https://shiplane.example/contact\">Contact</a> <a href=\"https://shiplane.example/blog\">Blog</a></nav><h1>Blog</h1><p><a href=\"https://shiplane.example/blog/webhook-retries\">added webhook retries with backoff to its tracking API</a></p></body></html>"
  },
  "https://shiplane.example/robots.txt": {
   "body": "User-agent: *\nDisallow: /internal\n",

@@ -105,9 +105,9 @@ for (const c of companies) {
   web[`https://${d}/about`] = page(`About ${c.name}`, `${nav(d)}<h1>About us</h1><p>${c.about}</p>`);
   web[`https://${d}/careers`] = page(`Careers at ${c.name}`, `${nav(d)}<h1>Careers</h1>${c.careers}`);
   web[`https://${d}/contact`] = page(`Contact ${c.name}`, `${nav(d)}<h1>Contact</h1>${c.contact}`);
-  web[`https://${d}/blog`] = page(`${c.name} blog`, `${nav(d)}<h1>Blog</h1>${c.news.filter((n) => n.url.includes(d)).map((n) => `<p><a href="${n.url}">${n.text}</a></p>`).join('')}`);
+  web[`https://${d}/blog`] = page(`${c.name} blog`, `${nav(d)}<h1>Blog</h1>${c.news.filter((n) => n.url.includes(d) && n.kind !== 'person').map((n) => `<p><a href="${n.url}">${n.text}</a></p>`).join('')}`);
   web[`https://${d}/robots.txt`] = { body: 'User-agent: *\nDisallow: /internal\n', contentType: 'text/plain' };
-  for (const n of c.news.filter((x) => x.url.includes(d))) web[n.url] = page(n.text, `<h1>${n.text}</h1><p>${n.date}</p>`);
+  for (const n of c.news.filter((x) => x.url.includes(d) && x.kind !== 'person')) web[n.url] = page(n.text, `<h1>${n.text}</h1><p>${n.date}</p>`);
   llm.research_extra[d] = c.news;
   if (c.linkedin) llm.linkedin[d] = c.linkedin;
 

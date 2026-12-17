@@ -58,13 +58,13 @@ export function createMockLlm() {
       const { company, pages, jobPosts, profileItems } = input;
       const extra = fx.research_extra[company.domain] || [];
       const about = pages.find((p) => /about/.test(p.url)) || pages[0];
-      const aboutSents = sentences(about?.text || '');
+      const aboutSents = sentences(about?.text || '').filter((x) => x.split(' ').length >= 5);
       const stackSrc = jobPosts[0] || null;
       const stack = stackSrc ? techIn(stackSrc.description || stackSrc.title).map((name) => ({ name, source_url: stackSrc.url })) : [];
       // Hooks: resume items that share technology with the company's stack, else the strongest backend items.
       const stackNames = new Set(stack.map((s) => s.name));
-      const scored = profileItems
-        .map((it) => ({ it, score: techIn(`${it.where} ${it.text}`).filter((t) => stackNames.has(t)).length + (/(pipeline|api|backend|webhook|queue)/i.test(it.text) ? 0.5 : 0) }))
+      const scored = profileItems.filter((it) => it.id.startsWith('exp'))
+        .map((it) => ({ it, score: techIn(`${it.where} ${it.text}`).filter((t) => stackNames.has(t)).length + (/(pipeline|api|backend|webhook|queue)/i.test(it.text) ? 0.5 : 0) + (numbersIn(it.text).length ? 1 : 0) }))
         .sort((a, b) => b.score - a.score);
       const recent = extra.filter((e) => e.kind !== 'person').map((e) => ({ text: e.text, date: e.date || null, source_url: e.url }));
       const hooks = scored.slice(0, 2).map(({ it }, i) => {
@@ -94,8 +94,8 @@ export function createMockLlm() {
       const r = recent ? lcFirst(recent.text.replace(/\.$/, '')) : lcFirst(brief.what_they_build.text.replace(/\.$/, ''));
       const what = lcFirst(brief.what_they_build.text.replace(/\.$/, ''));
       const [a, b] = items;
-      const intro = `I saw that ${company.name} ${r}, and I spent some time on your site reading how it works. It is the kind of product I like working on: ${what.replace(/^[a-z0-9 ]+? (builds|is building|makes|runs|helps)\s/, '')}.`;
-      const p2a = `At ${a.employer || 'my last role'} I ${lcFirst(firstSentence(a.text)).replace(/\.$/, '')}.`;
+      const intro = `I saw that ${company.name} ${r}, and I spent some time on your site reading how it works. It is the kind of product I like working on: ${what.replace(new RegExp(`^${company.name} (builds|is building|makes|runs|helps)\\s`, 'i'), '')}.`;
+      const p2a = a.employer ? `At ${a.employer} I ${lcFirst(firstSentence(a.text)).replace(/\.$/, '')}.` : `One project I built: ${lcFirst(firstSentence(a.text)).replace(/\.$/, '')}.`;
       const p2b = b ? ` I also ${lcFirst(firstSentence(b.text)).replace(/\.$/, '')}.` : '';
       const tie = ' Both taught me to care about clean data, retries and the small details users notice.';
       const roleText = jobPost ? `the ${jobPost.title} role` : `a ${role} role`;
@@ -133,7 +133,8 @@ export function createMockLlm() {
           let best = { score: 0, text: null };
           for (const t of profileTexts) { const sc = overlap(s, t); if (sc > best.score) best = { score: sc, text: t }; }
           const nums = numbersIn(s).filter((n) => n !== '15');
-          const numsOk = nums.every((n) => numbersIn(best.text || '').includes(n));
+          const allNums = new Set(numbersIn(profileTexts.join(' ')));
+          const numsOk = nums.every((n) => allNums.has(n));
           claims.push({ claim: s, about: 'candidate', source_url: null, evidence: best.score >= 0.5 ? best.text : null, supported: best.score >= 0.5 && numsOk, note: null });
         } else {
           let best = { score: 0, f: null };
