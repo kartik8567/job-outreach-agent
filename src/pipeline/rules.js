@@ -71,7 +71,7 @@ export function norm(s) {
 
 // Numbers as written ("5,000+", "80%", "1,832") normalised to digits so "5000" matches "5,000".
 export function numbersIn(text) {
-  return [...String(text || '').matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => m[0].replace(/,/g, '').replace(/\.0+$/, ''));
+  return [...String(text || '').matchAll(/(?<![A-Za-z0-9])\d[\d,]*(?:\.\d+)?(?![A-Za-z0-9])/g)].map((m) => m[0].replace(/,/g, '').replace(/\.0+$/, ''));
 }
 
 // Technologies a sentence may name. Case-sensitive entries avoid matching everyday words ("go", "rust").
@@ -98,5 +98,5 @@ export function isFirstPerson(sentence) {
 }
 
 export function sentences(text) {
-  return String(text || '').replace(/\n+/g, ' ').split(/(?<=[.?!])\s+(?=[A-Z0-9"'])/).map((s) => s.trim()).filter(Boolean);
+  return String(text || '').split(/\n+/).flatMap((line) => line.split(/(?<=[.?!])\s+(?=[A-Z0-9"'])/)).map((s) => s.trim()).filter(Boolean);
 }

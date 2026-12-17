@@ -12,10 +12,12 @@ export function htmlToText(html) {
   let s = String(html || '');
   if (/&lt;\w/.test(s) && !/<\w/.test(s)) s = decodeEntities(s); // entity-escaped HTML (Greenhouse content)
   s = s
+    .replace(/<head[\s\S]*?<\/head>/gi, ' ')
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
     .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+    .replace(/<(nav|header|footer)\b[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<(br|\/p|\/div|\/li|\/h\d|\/tr|\/section|\/article)[^>]*>/gi, '\n')
     .replace(/<[^>]+>/g, ' ');

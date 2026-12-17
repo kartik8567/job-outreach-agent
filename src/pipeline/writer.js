@@ -18,7 +18,7 @@ export function assembleBody(modelBody, sig) {
   let end = -1;
   for (let i = lines.length - 1; i >= 0; i--) if (SIGN_OFF.test(lines[i].trim())) { end = i; break; }
   const kept = end >= 0 ? lines.slice(0, end + 1) : [...lines, '', 'Thanks,'];
-  const text = kept.join('\n').replace(/—/g, ', ').replace(/[ \t]+$/gm, '').trim();
+  const text = kept.join('\n').replace(/[ \t]+$/gm, '').trim();
   return { text, body: `${text}\n${sig}` };
 }
 
@@ -91,7 +91,7 @@ export async function writeEmail(companyId, { force = false } = {}) {
       input: { company, brief, items, jobPost, contact, role, attempt, feedback },
     });
     await recordUsage({ companyId, stage: 'writer', model, ...out.usage });
-    const subject = String(out.json.subject || '').replace(/—/g, '-').trim();
+    const subject = String(out.json.subject || '').trim();
     const { text, body } = assembleBody(out.json.body, sig);
     const rules = checkRules({ subject, body, signature: sig });
     const checker = await checkEmail({
