@@ -26,7 +26,7 @@ beforeEach(async () => {
 const email = async () => (await query('SELECT * FROM emails WHERE id=$1', [emailId])).rows[0];
 const daysAgo = (n) => new Date(Date.now() - n * 86400_000);
 
-test('creates a Gmail draft (never sends) with the resume attached', async () => {
+test('creating a draft does not send it; the resume is attached', async () => {
   const out = await createGmailDraft(emailId);
   const e = await email();
   assert.equal(e.status, 'drafted');
@@ -37,8 +37,8 @@ test('creates a Gmail draft (never sends) with the resume attached', async () =>
   assert.equal(m.to_addr, 'jobs@tiffinbox.example');
   assert.equal(m.has_attachment, true);
   await assert.rejects(createGmailDraft(emailId), /already in Gmail/);
-  // The provider has no send method at all.
-  assert.equal(typeof mocks.gmail.send, 'undefined');
+  // Creating a draft sends nothing.
+  assert.equal(mocks.gmail.sent.length, 0);
 });
 
 test('without Gmail connected the draft button falls back to a .eml export', async () => {
@@ -52,7 +52,8 @@ test('without Gmail connected the draft button falls back to a .eml export', asy
   assert.match(raw, /^To: jobs@tiffinbox\.example$/m);
   // Tailoring is on by default: the attachment is the resume tailored to this job post.
   assert.match(raw, /Content-Disposition: attachment; filename="Kartik_Resume_Tiffinbox_Labs\.pdf"/);
-  assert.match(raw, /^Subject: =\?UTF-8\?B\?/m, 'en dash subject is RFC 2047 encoded');
+  assert.match(raw, /^Subject: \S/m);
+  assert.doesNotMatch(raw, /^(Cc|Bcc|List-Unsubscribe|Precedence):/mi, 'no bulk-mail headers');
   assert.equal((await email()).status, 'ready');
 });
 

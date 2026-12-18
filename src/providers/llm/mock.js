@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { techIn, numbersIn, norm, sentences, isFirstPerson, wordCount } from '../../pipeline/rules.js';
+import { techIn, numbersIn, norm, sentences, isFirstPerson, wordCount, repeatIssues, BODY_MAX_WORDS, BODY_MIN_WORDS } from '../../pipeline/rules.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIX = path.resolve(here, '../../../fixtures/mock-llm.json');
@@ -104,36 +104,47 @@ export function createMockLlm() {
         },
       };
     },
+    // Follows the writer's style rules the way a good model would: the given greeting, no funding, one or two
+    // company details, one concrete resume item, the ask, 90-140 words, and an opening and subject unlike the recent ones.
     write_email({ input }) {
-      const { company, brief, items, jobPost, contact, role, track } = input;
-      const first = contact?.name ? contact.name.split(' ')[0] : null;
+      const { company, brief, items, contact, track } = input;
+      const greeting = input.greeting || (contact?.name ? `Hi ${contact.name.split(' ')[0]},` : `Hi ${company.name} team,`);
       const recent = brief.recent[0];
-      const r = recent ? lcFirst(recent.text.replace(/\.$/, '')) : lcFirst(brief.what_they_build.text.replace(/\.$/, ''));
-      const what = lcFirst(brief.what_they_build.text.replace(/\.$/, ''));
+      const r = recent ? lcFirst(recent.text.replace(/\.$/, '')) : null;
+      const what = lcFirst(brief.what_they_build.text.replace(/\.$/, '')).replace(new RegExp(`^${company.name}\\s+`, 'i'), '');
       const [a, b] = items;
-      const intro = `I saw that ${company.name} ${r}, and I spent some time on your site reading how it works. It is the kind of product I like working on: ${what.replace(new RegExp(`^${company.name} (builds|is building|makes|runs|helps)\\s`, 'i'), '')}.`;
+      const openers = [
+        r ? `${company.name} ${r}.` : `${company.name} ${what}.`,
+        r ? `${company.name} recently ${r}, and that detail says a lot about the product.` : `${company.name} ${what}, and the details show.`,
+        r ? `Seeing that ${company.name} ${r} was a nice surprise.` : `Seeing how ${company.name} ${what} was a nice surprise.`,
+        `${company.name} ${what}.`,
+        `What stood out to me is how ${company.name} ${what}.`,
+      ];
+      const opener = openers.find((o) => !repeatIssues({ subject: '', text: `${greeting}\n\n${o}` }, input.recent || [], [company.name]).length) || openers[0];
+      const why = 'It is the kind of product that genuinely excites me.';
       const p2a = a.employer ? `At ${a.employer} I ${lcFirst(firstSentence(a.text)).replace(/\.$/, '')}.` : `One project I built: ${lcFirst(firstSentence(a.text)).replace(/\.$/, '')}.`;
       const p2b = b ? ` I also ${lcFirst(firstSentence(b.text)).replace(/\.$/, '')}.` : '';
-      const tie = ' Both taught me to care about clean data, retries and the small details users notice.';
-      const roleText = jobPost ? `the ${jobPost.title} role` : `a ${role} role`;
-      const ask = track === 'funded'
-        ? `Congratulations on the round. I would really like to join your engineering team as you grow it, as a ${role}. Could we do a 15-minute call? My resume is attached.`
-        : `I would really like to join your engineering team for ${roleText}. Could we do a 15-minute call, or could you consider me for the opening? My resume is attached.`;
-      let body = `Hi ${first || `${company.name} team`},\n\n${intro}\n\n${p2a}${p2b}${tie}\n\n${ask}\n\nThanks,`;
-      if (wordCount(body) > 168 && b) body = body.replace(p2b, '');
-      const launched = recent?.text.match(/(?:launched|shipped|released|opened|announced|started) ([^,.]+?)(?: for | to | on |[,.]|$)/);
-      const product = launched && /^[A-Z]/.test(launched[1]) ? launched[1].split(' ').slice(0, 4).join(' ') : company.name;
-      const t = jobPost?.title || role || '';
-      const roleLabel = /python/i.test(t) ? 'Python developer' : /full.?stack/i.test(t) ? 'Full-stack developer' : /node/i.test(t) ? 'Backend developer (Node.js)' : /backend/i.test(t) ? 'Backend developer' : 'Software engineer';
+      const ask = `I'd love to be part of what you're building. Would you give me a chance, maybe over a 15-minute call? My resume is attached.`;
+      const extra = ' Seeing that work up close would genuinely teach me a lot.';
+      const make = (two, pad) => `${greeting}\n\n${opener} ${why}${pad ? extra : ''}\n\n${p2a}${two ? p2b : ''}\n\n${ask}\n\nThanks,`;
+      let body = make(true, false);
+      if (wordCount(body) - 1 > BODY_MAX_WORDS) body = make(false, false);
+      if (wordCount(body) - 1 < BODY_MIN_WORDS) body = make(!!b && wordCount(make(true, true)) - 1 <= BODY_MAX_WORDS, true);
+      const launched = recent?.text.match(/(?:launched|shipped|released|opened|announced|started|added) ([^,.]+?)(?: for | to | on | with |[,.]|$)/);
+      const topic = launched && /^[A-Z]/.test(launched[1]) ? launched[1].split(' ').slice(0, 4).join(' ') : company.name;
+      const subjects = [`${topic} and something I built`, `A question about ${topic}`, `${topic} caught my eye`, `Loved reading about ${topic}`,
+        `Could I help build ${topic}?`, `Building ${topic} with your team`, `${topic}, and why I want in`, `Your work on ${topic}`];
+      const subject = subjects.find((x) => !repeatIssues({ subject: x, text: '' }, input.recent || [], [company.name, topic]).length) || subjects[0];
       return {
         json: {
-          subject: `${roleLabel} – Kartik, re: ${product}`.slice(0, 85),
+          subject: subject.slice(0, 85),
           body,
           company_claims: [
             ...(recent ? [{ claim: recent.text, source_url: recent.source_url }] : []),
             { claim: brief.what_they_build.text, source_url: brief.what_they_build.source_url },
           ],
           resume_item_ids: items.map((i) => i.id),
+          track,
         },
       };
     },
@@ -141,7 +152,7 @@ export function createMockLlm() {
       const first = input.contact?.name ? input.contact.name.split(' ')[0] : `${input.company.name} team`;
       return {
         json: {
-          body: `Hi ${first},\n\nI wrote last week about joining the engineering team at ${input.company.name} and wanted to follow up once in case it got buried. I would still love a 15-minute call, or to be considered for the role. If the timing is not right, no worries at all and thanks for reading.\n\nThanks,`,
+          body: `Hi ${first},\n\nI wrote last week about joining the engineering team at ${input.company.name} and wanted to follow up once in case it got buried. I would still love a 15-minute call, or a chance to join the team. If the timing is not right, no worries at all and thanks for reading.\n\nThanks,`,
         },
       };
     },
@@ -150,9 +161,9 @@ export function createMockLlm() {
       const facts = [brief.what_they_build, brief.who_for, ...brief.recent, ...brief.tech_stack.map((t) => ({ text: t.name, source_url: t.source_url }))];
       const claims = [];
       for (const s of sentences(body.split('\n').filter((l) => !/^(hi|hello|thanks)\b/i.test(l.trim())).join(' '))) {
-        if (/15-minute call|resume is attached|join your|consider me|kind of product i like/i.test(s)) continue;
+        if (/15-minute call|resume is attached|join your|consider me|kind of product i like|part of what you|give me a chance/i.test(s)) continue;
         // A self-assessment, listed the way a sloppy checker might (unsupported); code must not let it flag the email.
-        if (/taught me to care/i.test(s)) {
+        if (/taught me to care|genuinely|excites me/i.test(s)) {
           claims.push({ claim: s, kind: 'opinion', about: 'candidate', source_url: null, evidence: null, supported: false, note: 'self-assessment, not in the resume' });
           continue;
         }

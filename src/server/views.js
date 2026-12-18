@@ -1,5 +1,6 @@
 // JSON for the daily-queue home page, the activity log, statuses and the tailored resume.
 import { config } from '../config.js';
+import { sendStatus } from '../pipeline/send.js';
 import { query } from '../db/pool.js';
 import { providers } from '../providers/index.js';
 import { getSettings, logEvent } from '../lib/store.js';
@@ -131,6 +132,7 @@ export function mountViews(app, { wrap, idParam, COLUMNS }) {
         dailyLimit: settings.dailyLimit, researchedToday: pt.n, leftToday: Math.max(0, settings.dailyLimit - pt.n),
       },
       spend: { ...money, dailyBudgetUsd: settings.dailyBudgetUsd, monthlyBudgetUsd: settings.monthlyBudgetUsd },
+      send: await sendStatus(),
       needs: needsYou(rows),
       counts,
       columns: COLUMNS.map((col) => ({ key: col.key, title: col.title, items: rows.filter((r) => col.stages.includes(r.stage)) })),
@@ -161,7 +163,8 @@ export function mountViews(app, { wrap, idParam, COLUMNS }) {
       if (u.company_id) d.companies.add(u.company_id);
     }
     const LABEL = { discovered: 'Found', stage: null, error: 'Error', eml_exported: 'Downloaded .eml', resume_tailored: 'Resume tailored',
-      followup_drafted: 'Follow-up drafted', contact_rejected: 'Contact rejected', contact_unverified: 'Contact seen in search', domain_set: 'Website set', mock_send: 'Sent (demo)', mock_reply: 'Reply (demo)' };
+      followup_drafted: 'Follow-up drafted', contact_rejected: 'Contact rejected', contact_unverified: 'Contact seen in search', domain_set: 'Website set', mock_send: 'Sent (demo)', mock_reply: 'Reply (demo)',
+      email_sent: 'Sent from the dashboard', send_requested: 'Send pressed', send_error: 'Send failed', send_cancelled: 'Send cancelled', bounced: 'Bounced', sending_paused: 'Sending paused', sending_resumed: 'Sending resumed', review_cleared: 'Marked as checked' };
     for (const e of events) {
       const d = day(e.day);
       const kind = e.kind === 'stage' ? `stage:${e.detail?.stage}` : e.kind;
@@ -201,7 +204,7 @@ export function mountViews(app, { wrap, idParam, COLUMNS }) {
       available: true,
       tailorSetting: settings.tailorResume,
       using: settings.tailorResume && row?.use_tailored !== false ? 'tailored' : 'base',
-      row: row && { use_tailored: row.use_tailored, role: row.role, changes: row.changes, validation: row.validation, file_name: row.file_name, pages: row.pages, error: row.error, updated_at: row.updated_at, built: !!row.tailored?.skills },
+      row: row && { use_tailored: row.use_tailored, role: row.role, field: row.field, why: row.why, changes: row.changes, validation: row.validation, file_name: row.file_name, pages: row.pages, error: row.error, updated_at: row.updated_at, built: !!row.tailored?.skills },
       base: { projects: base.projects.map((p) => p.name), skillGroups: base.skills.map((g) => g.label) },
       previewUrl: `/api/companies/${id}/resume/preview`,
       pdfUrl: `/api/companies/${id}/resume.pdf`,

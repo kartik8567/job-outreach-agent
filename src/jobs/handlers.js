@@ -3,6 +3,7 @@ import { runPipeline, processCompany, deepResearch } from '../pipeline/run.js';
 import { discover } from '../pipeline/discover.js';
 import { syncGmail, prepareFollowups } from '../pipeline/tracker.js';
 import { autoDraftReady } from '../pipeline/drafts.js';
+import { runQueuedSend } from '../pipeline/send.js';
 
 export const handlers = {
   // The scheduled 9:00 run: discover, research + contact + write for up to DAILY_LIMIT, sync Gmail, follow-ups.
@@ -12,4 +13,6 @@ export const handlers = {
   process_company: async (p) => ({ stage: await processCompany(p.companyId), drafts: await autoDraftReady() }),
   deep_research: async (p) => ({ ...(await deepResearch(p.companyId)), drafts: await autoDraftReady() }),
   sync_gmail: async () => ({ sync: await syncGmail(), followups: await prepareFollowups() }),
+  // Only emails Kartik pressed Send on (send_requested_at set) and that were queued for the 4-minute gap.
+  send_email: (p) => runQueuedSend(p),
 };

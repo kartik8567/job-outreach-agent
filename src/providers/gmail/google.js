@@ -1,5 +1,6 @@
 // Real Gmail provider: OAuth installed-app flow (PKCE + loopback redirect) and Gmail REST API.
-// Scopes: gmail.compose (create drafts) and gmail.readonly (see sent/replies). It has no code path that sends mail.
+// Scopes: gmail.compose (drafts, and sending the one email Kartik presses Send on) and gmail.readonly (sent/replies).
+// sendDraft / sendMessage are called only from src/pipeline/send.js, which refuses any email he did not ask to send.
 import crypto from 'node:crypto';
 import { config } from '../../config.js';
 import { query } from '../../db/pool.js';
@@ -135,6 +136,18 @@ export function createGoogleGmail() {
       const out = await api('POST', '/drafts', { message: { raw: toBase64Url(raw), ...(threadId ? { threadId } : {}) } });
       return { draftId: out.id, messageId: out.message.id, threadId: out.message.threadId, rfcMessageId };
     },
+    // Sends an existing draft (no duplicate message). Returns the sent message ids.
+    async sendDraft(draftId) {
+      const m = await api('POST', '/drafts/send', { id: draftId });
+      if (!m) throw new Error('Gmail draft not found');
+      return { messageId: m.id, threadId: m.threadId };
+    },
+    // Sends a message built here (plain text + the resume PDF). threadId keeps a follow-up in the same conversation.
+    async sendMessage({ to, subject, body, attachment, threadId, inReplyTo, references, fromEmail, fromName, messageId }) {
+      const raw = buildMime({ fromName, fromEmail, to, subject, body, attachment, inReplyTo, references, messageId });
+      const m = await api('POST', '/messages/send', { raw: toBase64Url(raw), ...(threadId ? { threadId } : {}) });
+      return { messageId: m.id, threadId: m.threadId, rfcMessageId: raw.match(/^Message-ID: (.+)$/m)[1].trim(), raw };
+    },
     async draftExists(draftId) {
       return Boolean(await api('GET', `/drafts/${encodeURIComponent(draftId)}?format=minimal`));
     },
@@ -146,7 +159,7 @@ export function createGoogleGmail() {
     async getMessage(id) {
       const m = await api('GET', `/messages/${encodeURIComponent(id)}?format=full`);
       if (!m) return null;
-      return { id: m.id, from: header(m, 'From'), subject: header(m, 'Subject'), date: new Date(Number(m.internalDate)), html: htmlPart(m.payload), text: plainText(m.payload) || m.snippet || '' };
+      return { id: m.id, threadId: m.threadId, from: header(m, 'From'), subject: header(m, 'Subject'), date: new Date(Number(m.internalDate)), html: htmlPart(m.payload), text: plainText(m.payload) || m.snippet || '' };
     },
     async getThread(threadId) {
       const t = await api('GET', `/threads/${encodeURIComponent(threadId)}?format=full`);

@@ -40,7 +40,8 @@ export function profileItems(p = loadProfile()) {
   return items;
 }
 
+// One link only (GitHub, or a portfolio when the profile has one): fewer links reads as a person, not a campaign.
 export function signature(p = loadProfile()) {
   const c = p.contact || {};
-  return [config.fromName || p.name, c.linkedin, c.github, c.phone].filter(Boolean).join('\n');
+  return [config.fromName || p.name, c.portfolio || c.github, c.phone].filter(Boolean).join('\n');
 }

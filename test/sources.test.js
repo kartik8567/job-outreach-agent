@@ -97,7 +97,7 @@ test('funded-track emails must not claim a job posting exists; job-track emails 
   assert.ok(!checkRules({ subject: 'Backend developer – Kartik', body: ok, track: 'funded' }).issues.some((i) => i.rule === 'no_job_post'));
 });
 
-test('discovery: free sources fill both tracks; a funded startup gets a no-job-post email citing the article', async () => {
+test('discovery: free sources fill both tracks; a funded startup gets a no-job-post email about what it builds', async () => {
   const stats = await discover({ sources: ['ats', 'hn', 'remote', 'funded'], mode: 'free' });
   assert.deepEqual(stats.errors, []);
   assert.equal(stats.newFunded, 1);
@@ -122,7 +122,9 @@ test('discovery: free sources fill both tracks; a funded startup gets a no-job-p
   assert.ok(email, 'email written');
   assert.ok(email.rules.passed, JSON.stringify(email.rules.issues));
   assert.doesNotMatch(email.body, /opening|posting|vacanc/i);
-  assert.match(email.body, /round/i);
+  // Funding news is only how the startup was found: the email is about what they build, never the round.
+  assert.doesNotMatch(`${email.subject}\n${email.body}`, /round|raise|fund|investor|seed/i);
+  assert.match(email.body, /inventory and billing software for steel traders/);
   const brief = (await query('SELECT brief FROM research_briefs WHERE company_id=$1', [f.id])).rows[0].brief;
   assert.ok(brief.recent.some((r) => r.source_url === f.funding.url), 'the round is a sourced fact');
   assert.equal(email.to_email, 'jobs@ferrouslabs.example', 'public address from their own careers page');

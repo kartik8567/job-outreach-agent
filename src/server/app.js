@@ -17,6 +17,7 @@ import { addCompanyManually } from '../pipeline/discover.js';
 import { setCompanyDomain } from '../pipeline/domains.js';
 import { writeEmail, saveEditedEmail } from '../pipeline/writer.js';
 import { createGmailDraft, exportEml, GmailNotConnectedError } from '../pipeline/drafts.js';
+import { requestSend, cancelSend, markReviewed, resumeSending, sendStatus, sendView } from '../pipeline/send.js';
 import { initAuth, login, logout, requireAuth, sessionOf } from './auth.js';
 import { startAuth, finishAuth, oauthConfigured } from '../providers/gmail/google.js';
 import { log } from '../lib/log.js';
@@ -198,9 +199,14 @@ export function createApp() {
       costRows('WHERE company_id=$2', [id]),
     ]);
     const { mode, gmail } = await providers();
+    const { rows: people } = await query('SELECT name, role, source_url, github_login, email, email_source_url FROM company_people WHERE company_id=$1 ORDER BY id', [id]);
+    const sendNow = await sendStatus();
+    const send = {};
+    for (const e of emails.rows) send[e.id] = await sendView({ ...e, domain: company.domain }, sendNow);
     res.json({
       company, mode, gmail: await gmail.status(),
       jobPosts: posts.rows, research: brief.rows[0] || null, contacts: contacts.rows, emails: emails.rows, events: events.rows,
+      people, send, sendStatus: sendNow, fromEmail: config.fromEmail,
       cost_usd: costs.reduce((a, r) => a + r.usd, 0), usd_to_inr: USD_TO_INR,
       signature: safeSignature(),
     });
@@ -304,6 +310,17 @@ export function createApp() {
     }
   }));
 
+  // Send one email from Kartik's Gmail. Only this authenticated route can start a send; a Send pressed within
+  // the 4-minute gap is queued and the worker sends it at its slot.
+  app.post('/api/emails/:id/send', wrap(async (req, res) => {
+    const out = await requestSend(idParam(req));
+    res.json({ ok: true, ...out });
+  }));
+  app.post('/api/emails/:id/send/cancel', wrap(async (req, res) => res.json(await cancelSend(idParam(req)))));
+  app.post('/api/emails/:id/reviewed', wrap(async (req, res) => res.json(await markReviewed(idParam(req)))));
+  app.post('/api/send/resume', wrap(async (_req, res) => res.json(await resumeSending())));
+  app.get('/api/send/status', wrap(async (_req, res) => res.json(await sendStatus())));
+
   app.get('/api/emails/:id/eml', wrap(async (req, res) => {
     const { filename, raw } = await exportEml(idParam(req));
     res.setHeader('Content-Type', 'message/rfc822');
@@ -327,6 +344,7 @@ export function createApp() {
           hint: { free: 'No web search. Reads only the company\'s own site and GitHub.', lean: 'At most 1 search, only when their site is thin.', deep: 'Up to 3 searches per company (news, LinkedIn posts, GitHub).' }[key] };
       }),
       alertPlatforms: Object.entries(ALERT_PLATFORMS).map(([key, p]) => ({ key, label: p.label, senders: p.senders })),
+      send: await sendStatus(),
       alertsHelp: ALERTS_HELP,
     });
   }));

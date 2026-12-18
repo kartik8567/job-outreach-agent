@@ -1,5 +1,5 @@
 // Settings: Gmail, schedule and limits, targets, models and budget, resume, do-not-contact list.
-import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, pageHeader, badge, statusDot, usd, inr, fmtDate, meter, revealOnce } from './app.js?v=20261218c';
+import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, pageHeader, badge, statusDot, usd, inr, fmtDate, meter, revealOnce } from './app.js?v=20261218d';
 
 const chips = header('settings');
 const main = document.getElementById('main');
@@ -33,7 +33,7 @@ function oauthBanner() {
     e.link ? el('a', { class: 'btn btn-sm', href: e.link[1], target: '_blank', rel: 'noopener noreferrer' }, e.link[0], icon('external')) : null);
 }
 
-const SECTIONS = [['gmail', 'Gmail', 'mail'], ['schedule', 'Schedule and limits', 'calendar'], ['research', 'Research depth', 'search'], ['alerts', 'Job alerts', 'bell'], ['targets', 'Targets', 'target'], ['models', 'Models and budget', 'wallet'], ['resume', 'Resume', 'file'], ['suppression', 'Do not contact', 'ban']];
+const SECTIONS = [['gmail', 'Gmail', 'mail'], ['sending', 'Sending', 'send'], ['schedule', 'Schedule and limits', 'calendar'], ['research', 'Research depth', 'search'], ['alerts', 'Job alerts', 'bell'], ['targets', 'Targets', 'target'], ['models', 'Models and budget', 'wallet'], ['resume', 'Resume', 'file'], ['suppression', 'Do not contact', 'ban']];
 
 // One settings group = one Tabler card. With a form, the form wraps body and footer (display: contents) so Save sits in the card footer.
 function section(id, title, { intro, body = [], form = null, footer = [] } = {}) {
@@ -65,7 +65,7 @@ async function saveGroup(btn, patch, form, okMsg = 'Saved') {
       D.settings = out.settings;
       toast(okMsg);
     } catch (err) {
-      const guess = { funded: 'fundedPerDay', daily: 'dailyLimit', follow: 'followupDays', schedule: 'scheduleTime', budget: patch.monthlyBudgetUsd != null ? 'monthlyBudgetUsd' : 'dailyBudgetUsd' };
+      const guess = { 'send cap': 'sendCapPerDay', funded: 'fundedPerDay', daily: 'dailyLimit', follow: 'followupDays', schedule: 'scheduleTime', budget: patch.monthlyBudgetUsd != null ? 'monthlyBudgetUsd' : 'dailyBudgetUsd' };
       const key = Object.entries(guess).find(([w]) => err.message.toLowerCase().includes(w))?.[1];
       const input = key && form.querySelector(`#${key}`);
       if (input) { input.setAttribute('aria-invalid', 'true'); form.querySelector(`#${key}-err`).textContent = err.message; input.focus(); } else toast(err.message, { tone: 'bad' });
@@ -88,7 +88,7 @@ function gmailSection() {
       el('dt', { text: 'Connected' }), el('dd', { text: fmtDate(g.connectedAt) }),
       g.testingExpiresAt ? [el('dt', { text: 'Expires' }), el('dd', {}, `${fmtDate(g.testingExpiresAt)} `, badge(left <= 1 ? 'red' : 'yellow', left > 0 ? `in ${left} day${left === 1 ? '' : 's'}` : 'expired'),
         el('div', { class: 'small text-secondary', text: 'While your Google consent screen is in Testing, Google ends the sign-in after 7 days. Press Reconnect then.' }))] : null,
-      el('dt', { text: 'Permissions' }), el('dd', { class: 'small', text: 'Create drafts and read mail status only. The app cannot send.' })));
+      el('dt', { text: 'Permissions' }), el('dd', { class: 'small', text: 'Create drafts, read mail status, and send one email when you press Send on the review screen. Nothing is ever sent on its own.' })));
     footer.push(el('button', { type: 'button', class: 'btn btn-outline-danger me-auto', onclick: disconnect }, icon('power'), 'Disconnect'),
       el('a', { class: 'btn', href: '/oauth/google/start' }, icon('refresh'), 'Reconnect'));
   } else {
@@ -96,7 +96,7 @@ function gmailSection() {
     if (D.gmailConfigured) footer.push(el('a', { class: oauthError ? 'btn' : 'btn btn-primary', href: '/oauth/google/start' }, icon('mail'), 'Connect Gmail'));
     else body.push(el('div', { class: 'mt-3' }, alertBox('warning', 'alert', 'Google OAuth client not set', 'Set GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET and TOKEN_ENC_KEY in .env, restart the app, then come back here. Steps are in docs/GMAIL_SETUP.md.')));
   }
-  return section('gmail', 'Gmail', { intro: 'Emails become drafts in your Gmail with your resume attached. You read each one and press Send yourself.', body, footer });
+  return section('gmail', 'Gmail', { intro: 'Emails go out from your Gmail with your resume attached, only when you press Send on the review screen (or send the draft from Gmail yourself).', body, footer });
 }
 
 async function disconnect() {
@@ -114,7 +114,7 @@ function scheduleSection() {
   const fu = el('input', { type: 'number', min: 2, max: 30, step: 1, value: s.followupDays, inputmode: 'numeric' });
   const funded = el('input', { type: 'number', min: 0, max: 50, step: 1, value: s.fundedPerDay ?? 0, inputmode: 'numeric' });
   const mixNote = el('div', { class: 'mix-note small text-secondary', 'aria-live': 'polite' });
-  const mix = () => { const n = Number(limit.value) || 0; const f = Math.min(Number(funded.value) || 0, n); mixNote.textContent = `Mix: ${n - f} from job posts, ${f} recently funded startups (no job post; the email congratulates them on the round).`; };
+  const mix = () => { const n = Number(limit.value) || 0; const f = Math.min(Number(funded.value) || 0, n); mixNote.textContent = `Mix: ${n - f} from job posts, ${f} recently funded startups (no job post; the email is about what they build, never the round).`; };
   limit.addEventListener('input', mix); funded.addEventListener('input', mix); mix();
   const btn = saveBtn();
   form.addEventListener('submit', (e) => { e.preventDefault(); saveGroup(btn, { scheduleTime: time.value, dailyLimit: Number(limit.value), fundedPerDay: Number(funded.value), followupDays: Number(fu.value) }, form).then(() => { if (D.settings.dailyLimit !== s.dailyLimit) refreshModes(); }); });
@@ -128,6 +128,37 @@ function scheduleSection() {
       field('Recently funded per day', funded, { id: 'fundedPerDay', help: 'Out of the companies per day; the rest come from job posts' }),
       field('Follow up after (days)', fu, { id: 'followupDays', help: 'No reply after this many days: a follow-up draft is prepared' })),
     mixNote] });
+}
+
+// Sending: warm-up cap, the gap between sends, and the bounce pause.
+function sendingSection() {
+  const st = D.send || {};
+  const form = el('form', { novalidate: true });
+  const cap = el('input', { type: 'number', min: 0, max: st.hardMax || 15, step: 1, value: st.ownerCap ?? '', placeholder: 'Warm-up', inputmode: 'numeric' });
+  const btn = saveBtn();
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    saveGroup(btn, { sendCapPerDay: cap.value === '' ? null : Number(cap.value) }, form, 'Send limit saved').then(load);
+  });
+  const steps = (st.warmupSteps || [5, 10, 15]).map((n, i) => `week ${i + 1}${i === (st.warmupSteps || []).length - 1 ? '+' : ''}: ${n}`).join(', ');
+  const body = [];
+  if (st.paused) {
+    body.push(alertBox('danger', 'alert', 'Sending is paused', `${st.paused.reason || 'A bounce or delivery failure was detected'} (${fmtDate(st.paused.at)}). The address is on the do-not-contact list. Check your Gmail inbox, then resume.`,
+      el('button', { type: 'button', class: 'btn btn-sm btn-primary', onclick: (e) => resume(e.currentTarget) }, icon('play'), 'Resume sending')));
+  }
+  body.push(el('dl', { class: 'kv' },
+    el('dt', { text: 'Today' }), el('dd', {}, `${st.sentToday ?? 0} of ${st.cap ?? 0} sent`, st.queued ? `, ${st.queued} queued` : '', ' ', meter(st.sentToday || 0, st.cap || 0, { title: 'Sent today vs limit' })),
+    el('dt', { text: 'Warm-up' }), el('dd', {}, st.firstSentAt ? `Week ${st.week} since your first send (${fmtDate(st.firstSentAt)}). ` : 'No email sent yet: week 1 starts with your first send. ', el('span', { class: 'text-secondary', text: steps })),
+    el('dt', { text: 'Spacing' }), el('dd', { text: `At least ${st.gapMinutes ?? 4} minutes between sends. A Send pressed sooner is queued and goes out at its slot.` })));
+  body.push(grid(field('Your daily limit', cap, { id: 'sendCapPerDay', help: `Leave empty for the warm-up schedule. You can set a lower number; up to ${st.hardMax || 15} here.` })));
+  return section('sending', 'Sending', { form, footer: [btn], intro: 'Each email is sent only when you press Send on its review screen, after a confirm that names the recipient. Plain text plus your resume, one recipient, no tracking.', body });
+}
+
+async function resume(btn) {
+  const ok = await confirmDialog({ title: 'Resume sending?', body: 'Queued emails go out again, one every few minutes. Make sure the bounce was looked at first.', confirm: 'Resume sending' });
+  if (!ok) return;
+  const out = await act(btn, 'Resuming', () => api('POST', '/api/send/resume'), { ok: (o) => `Sending resumed${o.requeued ? `; ${o.requeued} queued email${o.requeued === 1 ? '' : 's'} will go out` : ''}` });
+  if (out) await load();
 }
 
 // Research depth: how much paid web search each company may use. Estimates come from the server (GET /api/settings researchModes).
@@ -283,7 +314,7 @@ async function render() {
     pageHeader({ pretitle: 'Preferences', title: 'Settings' }),
     el('div', { class: 'row g-3 g-lg-4' },
       el('div', { class: 'col-lg-3' }, nav),
-      el('div', { class: 'col-lg-9 settings-cards' }, gmailSection(), scheduleSection(), researchSection(), alertsSection(), targetsSection(), modelsSection(), resumeSection(), await suppressionSection())));
+      el('div', { class: 'col-lg-9 settings-cards' }, gmailSection(), sendingSection(), scheduleSection(), researchSection(), alertsSection(), targetsSection(), modelsSection(), resumeSection(), await suppressionSection())));
   main.setAttribute('aria-busy', 'false');
   revealOnce(main);
   if (location.hash) document.querySelector(location.hash)?.scrollIntoView();

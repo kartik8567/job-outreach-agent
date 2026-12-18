@@ -51,11 +51,11 @@ export function displayStatus(row, { now = Date.now(), followupDays = 6 } = {}) 
       if (row.rules_passed === false) why.push('a writing rule failed');
       if (row.contact_kind === 'seen_in_search') why.push('the address was only seen in a search result');
       if (row.needs_review || why.length) {
-        return { key: 'check', label: 'Needs your check', tone: 'warn', icon: 'eye', detail: why.length ? `Check before drafting: ${why.join('; ')}.` : 'Check before drafting.' };
+        return { key: 'check', label: 'Needs your check', tone: 'warn', icon: 'eye', detail: why.length ? `Check before sending: ${why.join('; ')}.` : 'Check before sending.' };
       }
-      return { key: 'ready', label: 'Ready for review', tone: 'accent', icon: 'mail', detail: 'Read it, then create the Gmail draft' };
+      return { key: 'ready', label: 'Ready for review', tone: 'accent', icon: 'mail', detail: 'Read it, then press Send (or create a Gmail draft)' };
     }
-    case 'drafted': return { key: 'drafted', label: 'Draft in Gmail', tone: 'progress', icon: 'inbox', detail: 'Open Gmail Drafts, read it and press Send' };
+    case 'drafted': return { key: 'drafted', label: 'Draft in Gmail', tone: 'progress', icon: 'inbox', detail: 'Press Send on the review screen, or send the draft from Gmail' };
     case 'sent': {
       if (row.followup_status === 'ready') return { key: 'followup', label: 'Follow-up ready', tone: 'accent', icon: 'reply', detail: 'No reply yet. A short follow-up is ready to review.' };
       if (row.followup_status === 'drafted') return { key: 'followup_drafted', label: 'Follow-up in Gmail', tone: 'progress', icon: 'inbox', detail: 'Follow-up draft is in Gmail' };
@@ -88,6 +88,11 @@ export function timeline(events) {
     else if (e.kind === 'eml_exported') out.push({ at: e.created_at, label: 'Downloaded .eml', detail: null });
     else if (e.kind === 'followup_drafted') out.push({ at: e.created_at, label: 'Follow-up draft created', detail: null });
     else if (e.kind === 'domain_set') out.push({ at: e.created_at, label: 'Website set', detail: e.detail?.domain });
+    else if (e.kind === 'send_requested') out.push({ at: e.created_at, label: 'Send pressed', detail: e.detail?.to || null });
+    else if (e.kind === 'email_sent') out.push({ at: e.created_at, label: e.detail?.kind === 'followup' ? 'Follow-up sent from the dashboard' : 'Sent from the dashboard', detail: e.detail?.to || null });
+    else if (e.kind === 'send_error') out.push({ at: e.created_at, label: 'Send failed', detail: plainError(e.detail?.error), tone: 'bad' });
+    else if (e.kind === 'bounced') out.push({ at: e.created_at, label: 'Bounced', detail: e.detail?.to || null, tone: 'bad' });
+    else if (e.kind === 'review_cleared') out.push({ at: e.created_at, label: 'Marked as checked', detail: 'by you' });
   }
   return out;
 }

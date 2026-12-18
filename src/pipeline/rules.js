@@ -1,8 +1,12 @@
 // Deterministic writing rules, checked in code on every email (whatever model wrote it).
 // Pure functions, no I/O: easy to test.
 
-export const BODY_MIN_WORDS = 120;
-export const BODY_MAX_WORDS = 170;
+export const BODY_MIN_WORDS = 90;
+export const BODY_MAX_WORDS = 140;
+// Sentences that open with "I": more than this reads like a list of claims about himself.
+export const MAX_I_SENTENCES = 3;
+// The whole message (signature included) may carry one link: his GitHub or portfolio.
+export const MAX_LINKS = 1;
 export const FOLLOWUP_MAX_WORDS = 90;
 
 // Phrases that make an email read as templated or AI-written, plus words the brief bans outright.
@@ -16,7 +20,68 @@ export const BANNED = [
   'rockstar', 'ninja', 'wizard', 'tapestry', 'testament to', 'in today\'s fast-paced', 'unlock', 'seamless', 'seamlessly',
   'robust solutions', 'spearheaded', 'esteemed', 'kindly do the needful', 'please find attached my resume',
   'i would be a great fit', 'perfect fit', 'look no further', 'as an ai',
+  'i am excited to', 'i\'m excited to', 'i am so excited to', 'i\'m so excited to', 'i am thrilled to', 'i\'m thrilled to',
+  'passionate about', 'i came across', 'came across your', 'reach out', 'reaching out', 'i wanted to', 'innovative',
 ];
+
+// Funding news is only how a startup was found. The email itself never mentions money, rounds or investors.
+export const FUNDING_RE = /\b(?:rais(?:e|ed|es|ing)|fund(?:ing|ed|raise|raising)|fundrais\w*|series [a-f]\b|pre-?seed|seed[- ](?:round|funding|stage|capital)|(?:your|their|new|lead|existing|marquee|top|angel) investors?|investors? (?:led|like|such as|including|backed)|valuations?|backed by|venture capital|vcs?|crores?|lakhs? (?:in|of)|unicorn|(?:million|billion) (?:in|round|funding|dollars)|(?:the|your|this|latest|recent|new|funding|seed|series [a-f]|bridge) round|congrat\w* on the (?:round|raise|funding))\b|(?:\$|₹|\brs\.?\s?|\binr\s?|\busd\s?)\d[\d,.]*\s?(?:k|m|mn|million|bn|billion|cr|crore|lakh)?\b|\b\d+(?:\.\d+)?\s?(?:cr|mn|bn)\b/i;
+
+// URLs as people write them in plain text (with or without the scheme). Email addresses are not links.
+export const LINK_RE = /(?<![@\w.-])(?:https?:\/\/[^\s<>()]+|www\.[^\s<>()]+|(?:[a-z0-9-]+\.)+(?:com|io|dev|in|me|app|ai|co|org|net|xyz|tech|site)\/[^\s<>()]*)/gi;
+export function linksIn(text) {
+  return String(text || '').match(LINK_RE) || [];
+}
+const OK_LINK = /^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/|[^/\s]*portfolio[^/\s]*\/?|[^/\s]+\.(?:dev|me|site)\/?$)/i;
+
+const EMOJI_RE = /\p{Extended_Pictographic}/u;
+
+// The first real sentence after the greeting: compared with recent emails so openings do not repeat.
+export function openingOf(text) {
+  const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const start = /^(hi|hello|hey|dear)\b/i.test(lines[0] || '') ? 1 : 0;
+  return sentences(lines.slice(start).join(' '))[0] || '';
+}
+
+// Word-pair overlap (0..1) after removing names that differ between emails (company, product, person).
+function cleanWords(t, strip = []) {
+  let x = ` ${norm(t)} `;
+  for (const n of strip) if (n && norm(n)) x = x.split(` ${norm(n)} `).join(' x ');
+  return x.trim().split(' ').filter(Boolean);
+}
+
+export function similarity(a, b, strip = []) {
+  const clean = (t) => cleanWords(t, strip);
+  const pairs = (w) => new Set(w.slice(0, -1).map((v, i) => `${v} ${w[i + 1]}`));
+  const A = pairs(clean(a));
+  const B = pairs(clean(b));
+  if (!A.size || !B.size) return 0;
+  let n = 0;
+  for (const p of A) if (B.has(p)) n++;
+  return n / Math.min(A.size, B.size);
+}
+
+// recent: [{ subject, opening, names: [company name, ...] }] from the last emails written.
+export function repeatIssues({ subject, text }, recent = [], names = []) {
+  const issues = [];
+  const opening = openingOf(text);
+  const head = (t, strip) => cleanWords(t, strip).slice(0, 5).join(' ');
+  for (const r of recent) {
+    const strip = [...names, ...(r.names || [])];
+    if (opening && r.opening && (similarity(opening, r.opening, strip) >= 0.5 || (cleanWords(opening).length >= 5 && head(opening, strip) === head(r.opening, strip)))) {
+      issues.push({ rule: 'repeat', detail: `Opening is too close to a recent email ("${r.opening.slice(0, 70)}"). Start differently.` });
+      break;
+    }
+  }
+  for (const r of recent) {
+    const strip = [...names, ...(r.names || [])];
+    if (subject && r.subject && (norm(subject) === norm(r.subject) || similarity(subject, r.subject, strip) >= 0.6)) {
+      issues.push({ rule: 'repeat', detail: `Subject is too close to a recent one ("${r.subject}"). Write a different subject.` });
+      break;
+    }
+  }
+  return issues;
+}
 
 export const CLICKBAIT = ['urgent', 'quick question', 'you won\'t believe', 'act now', 'opportunity of a lifetime', 'must read', 're: re:', 'free', '!!!'];
 
@@ -33,11 +98,11 @@ export function splitSignature(body, signature) {
 // A funded-track email (no job post) must not claim that a posting exists.
 export const JOB_POST_CLAIM = /\b(your|the|this|an?|open|current)\s+(job\s+)?(posting|post|opening|openings|vacancy|vacancies|listing|advert|ad)\b|\b(saw|noticed|found|came across)\b[^.]{0,40}\b(role|position|job)\b|\bfor the [^.]{0,40}\b(role|position)\b|\byou(?:'re| are)? hiring for\b|\bapply(ing)? for\b/i;
 
-export function checkRules({ subject, body, signature, kind = 'initial', track = 'job' }) {
+export function checkRules({ subject, body, signature, kind = 'initial', track = 'job', greeting = null, recent = null, names = [] }) {
   const issues = [];
   const text = splitSignature(String(body || ''), signature);
   const words = wordCount(text);
-  const lower = `${subject}\n${text}`.toLowerCase();
+  const lower = `${subject}\n${text}`.toLowerCase().replace(/’/g, "'");
 
   if (kind === 'initial') {
     if (words < BODY_MIN_WORDS) issues.push({ rule: 'word_count', detail: `Body has ${words} words; minimum is ${BODY_MIN_WORDS}` });
@@ -57,6 +122,25 @@ export function checkRules({ subject, body, signature, kind = 'initial', track =
   if (/\*\*|__|^#+\s/m.test(text)) issues.push({ rule: 'markdown', detail: 'Body contains markdown formatting' });
   if (/\[[^\]]*(name|company|role|insert)[^\]]*\]|\{\{|\}\}/i.test(`${subject}\n${text}`)) issues.push({ rule: 'placeholder', detail: 'Contains an unfilled placeholder' });
 
+  const fund = FUNDING_RE.exec(`${String(subject || '').replace(/^re:\s*/i, '')}\n${text}`);
+  if (fund) issues.push({ rule: 'funding', detail: `Mentions funding or money ("${fund[0].trim()}"). Talk about what they build, not their round.` });
+
+  // Sentences that start with "I" (greeting and sign-off excluded).
+  const own = sentences(text.split('\n').filter((l) => !/^\s*(hi|hello|hey|dear)\b.*,\s*$/i.test(l) && !/^\s*(thanks|thank you|best|regards|cheers)\b/i.test(l)).join('\n'))
+    .filter((x) => /^I(?:\b|'|’)/.test(x)).length;
+  if (own > MAX_I_SENTENCES) issues.push({ rule: 'i_sentences', detail: `${own} sentences start with "I"; at most ${MAX_I_SENTENCES}` });
+
+  const links = linksIn(body);
+  if (links.length > MAX_LINKS) issues.push({ rule: 'links', detail: `${links.length} links in the email (signature included); at most ${MAX_LINKS}` });
+  const odd = links.find((l) => !OK_LINK.test(l));
+  if (odd) issues.push({ rule: 'links', detail: `Only a GitHub or portfolio link is allowed ("${odd}")` });
+
+  const first = text.split('\n').map((l) => l.trim()).find(Boolean) || '';
+  if (greeting && first !== greeting) issues.push({ rule: 'greeting', detail: `Start with "${greeting}"` });
+  else if (!greeting && !/^(hi|hello) [^\n]{1,60},$/i.test(first)) issues.push({ rule: 'greeting', detail: 'Start with "Hi <first name>," or "Hi <Company> team,"' });
+
+  if (recent?.length && kind === 'initial') issues.push(...repeatIssues({ subject, text }, recent, names));
+
   if (track === 'funded' && kind === 'initial') {
     const m = JOB_POST_CLAIM.exec(`${subject}\n${text}`);
     if (m) issues.push({ rule: 'no_job_post', detail: `Funded-startup email must not claim a job posting exists ("${m[0]}")` });
@@ -68,6 +152,10 @@ export function checkRules({ subject, body, signature, kind = 'initial', track =
   if (/!/.test(s)) issues.push({ rule: 'subject', detail: 'Subject has an exclamation mark' });
   if (s && s === s.toUpperCase() && /[A-Z]{4}/.test(s)) issues.push({ rule: 'subject', detail: 'Subject is all caps' });
   for (const c of CLICKBAIT) if (s.toLowerCase().includes(c)) issues.push({ rule: 'subject', detail: `Subject reads as clickbait ("${c}")` });
+  if (kind === 'initial' && /\b(application for|applying for)\b/i.test(s)) issues.push({ rule: 'subject', detail: 'Subject reads like a form ("Application for")' });
+  if (kind === 'initial' && /opportunit/i.test(s)) issues.push({ rule: 'subject', detail: 'Subject says "opportunity"; name what you want to talk about instead' });
+  if (kind === 'initial' && /:/.test(s)) issues.push({ rule: 'subject', detail: 'Subject has a colon, which reads like a template' });
+  if (EMOJI_RE.test(s)) issues.push({ rule: 'subject', detail: 'Subject has an emoji' });
 
   return { passed: issues.length === 0, words, issues };
 }

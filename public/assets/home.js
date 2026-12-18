@@ -1,5 +1,5 @@
 // Today: run status, what needs Kartik, then the pipeline board.
-import { el, icon, api, header, modeChips, statusPill, statusDot, badge, statusColor, trackPill, toast, act, confirmDialog, formDialog, skeleton, emptyState, pageHeader, usd, inr, fmtTime, rel, withBusy, meter, revealOnce } from './app.js?v=20261218c';
+import { el, icon, api, header, modeChips, statusPill, statusDot, badge, statusColor, trackPill, toast, act, confirmDialog, formDialog, skeleton, emptyState, pageHeader, usd, inr, fmtTime, rel, withBusy, meter, revealOnce } from './app.js?v=20261218d';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -53,8 +53,11 @@ function statTiles(h) {
     el('div', { class: 'text-secondary', text: g.connected
       ? (h.mode === 'mock' ? 'Demo mailbox: drafts stay inside the app' : daysLeft != null ? `Reconnect in ${Math.max(0, daysLeft)} day${daysLeft === 1 ? '' : 's'} (Google testing mode)` : 'Drafts go to your Gmail')
       : 'Emails download as .eml until you connect' }),
+    h.send ? el('div', { class: 'small mt-2' }, `Sent today: ${h.send.sentToday} of ${h.send.cap}`, h.send.queued ? `, ${h.send.queued} queued` : '',
+      el('span', { class: 'text-secondary', text: h.send.ownerCap == null ? ` (warm-up week ${h.send.week})` : ' (your limit)' }),
+      meter(h.send.sentToday, h.send.cap, { title: 'Emails sent today against the send limit' })) : null,
     el('div', { class: 'kpi-foot' },
-      g.connected ? statusDot('green', 'Drafts on') : el('a', { class: 'btn btn-sm', href: '/settings#gmail' }, icon('mail'), 'Connect Gmail'),
+      g.connected ? statusDot('green', 'Connected') : el('a', { class: 'btn btn-sm', href: '/settings#gmail' }, icon('mail'), 'Connect Gmail'),
       h.key.mock ? badge('yellow', 'No API key', { iconName: 'key', title: 'Add ANTHROPIC_API_KEY to .env to go live' }) : badge('green', 'API key set', { iconName: 'key' })));
 
   return el('div', { class: 'row row-deck row-cards kpis' }, runTile, todayTile, spendTile, gmailTile);
@@ -133,7 +136,7 @@ async function runNow(btn) {
   const est = (h.spend.avgPerCompanyUsd || 0.04) * n;
   const ok = await confirmDialog({
     title: `Run the pipeline for up to ${n} compan${n === 1 ? 'y' : 'ies'}?`,
-    body: h.key.mock ? 'Demo mode: nothing real is called.' : `This uses the Claude API (about ${usd(est)}, ${inr(est, h.spend.usdToInr)}). Emails wait for your review; nothing is sent.`,
+    body: h.key.mock ? 'Demo mode: nothing real is called.' : `This uses the Claude API (about ${usd(est)}, ${inr(est, h.spend.usdToInr)}). Emails wait for your review; nothing is sent until you press Send.`,
     confirm: 'Run now',
   });
   if (!ok) return;
@@ -179,6 +182,10 @@ function render(h) {
         el('button', { type: 'button', class: 'btn', onclick: addCompany }, icon('plus'), 'Add company'),
         el('button', { type: 'button', class: 'btn btn-primary', onclick: (e) => runNow(e.currentTarget) }, icon('play'), 'Run now')],
     }),
+    h.send?.paused ? el('div', { class: 'alert alert-danger', role: 'alert' }, icon('alert', 'icon alert-icon'),
+      el('h4', { class: 'alert-heading', text: 'Sending is paused' }),
+      el('div', { class: 'alert-description', text: `${h.send.paused.reason || 'A bounce was detected'}. Nothing is sent until you resume it in Settings.` }),
+      el('div', { class: 'btn-list' }, el('a', { class: 'btn btn-sm', href: '/settings#sending' }, 'Open Settings'))) : null,
     statTiles(h),
     el('div', { class: 'section-head' }, el('h2', { class: 'h3 d-flex align-items-center gap-2' }, 'Needs you', n ? el('span', { class: 'badge bg-primary-lt', text: `${n}` }) : null)),
     needsList(h),

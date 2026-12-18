@@ -70,6 +70,18 @@ export const config = {
     researchMode: RESEARCH_MODES.includes(envMode) ? envMode : 'free',
     targetRoles: ['Backend Developer', 'Full-Stack Developer', 'Software Engineer', 'SDE 1', 'Node.js Developer', 'Python Developer'],
     locations: ['Gurugram', 'Noida', 'Delhi', 'Bengaluru', 'Remote (India)'],
+    // Sending (only when Kartik presses Send). null = the warm-up schedule (5, then 10, then 15 a day).
+    // He can set a lower number; above 15 is refused by the dashboard and needs a deliberate settings edit.
+    sendCapPerDay: null,
+    // Set when a bounce or delivery failure is seen; sending stays paused until he resumes it in Settings.
+    sendPaused: null,
+  },
+  send: {
+    // At least this long between two sends; a Send pressed sooner is queued for the next slot.
+    gapMinutes: Number(env.SEND_GAP_MINUTES || 4),
+    // Warm-up: per-day cap by week, counted from the first real send.
+    warmup: [5, 10, 15],
+    hardMaxFromDashboard: 15,
   },
   limits: {
     maxSearchesPerCompany: int(env.MAX_SEARCHES_PER_COMPANY, 3),

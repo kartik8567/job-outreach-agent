@@ -1,4 +1,5 @@
-// Builds an RFC 5322 message (plain text + optional PDF attachment). Used for Gmail drafts and .eml export.
+// Builds an RFC 5322 message (plain text + optional PDF attachment). Used for Gmail drafts, sends and .eml export.
+// Deliberately plain: one recipient, no CC/BCC, no HTML part, no tracking, no List-Unsubscribe or bulk-mail headers.
 import crypto from 'node:crypto';
 
 const wrap76 = (b64) => b64.replace(/.{1,76}/g, '$&\r\n').trimEnd();

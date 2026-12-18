@@ -1,7 +1,7 @@
 {
   "name": "job-outreach-agent",
   "version": "1.0.0",
-  "description": "Researches companies hiring freshers, finds public hiring contacts and writes personalised, fact-checked outreach emails as Gmail drafts. It never sends email itself.",
+  "description": "Researches companies hiring freshers, finds public hiring contacts and writes personalised, fact-checked outreach emails. An email is sent only when you press Send on it.",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -22,6 +22,7 @@
     "retry-contact": "node --env-file-if-exists=.env src/cli.js retry-contact",
     "clean-funded": "node --env-file-if-exists=.env src/cli.js clean-funded",
     "recheck": "node --env-file-if-exists=.env src/cli.js recheck",
+    "samples": "node --env-file-if-exists=.env scripts/samples.js",
     "test": "node --test --test-concurrency=1 --import ./test/setup-env.js \"test/**/*.test.js\"",
     "build-fixtures": "node scripts/build-fixtures.js"
   },

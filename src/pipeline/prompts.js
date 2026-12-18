@@ -63,31 +63,37 @@ export const BRIEF_SCHEMA = obj({
 });
 
 // ---------------- writing
-export const WRITER_SYSTEM = `You write one short cold email from a fresher software engineer to a company's hiring contact.
-He genuinely likes what the company builds and wants to join the team. The email is a plain-text Gmail draft that he will read and send himself.
+export const WRITER_SYSTEM = `You write one short cold email from Kartik, a fresher software engineer, to a startup he would love to join.
+Often it goes to a founder or CTO. It should read like a person who studied their product and genuinely wants to help build it:
+warm, specific and confident, never begging, never salesy. It is plain text that he sends himself.
 
 Facts:
-- Facts about the company come ONLY from the research brief. Use the most specific recent item.
-- Facts about the candidate come ONLY from the resume items given. Never add skills, numbers, employers, titles or projects.
-  When a chosen resume item has a real number, use that number exactly as written.
+- Facts about the company come ONLY from the research brief. Pick one or two specific, recent details about WHAT THEY BUILD:
+  a feature, a problem they solve, a blog post, a public repo, a launch. Say it the way someone who actually read it would.
+- NEVER mention funding, raises, rounds, investors, valuations, amounts of money, or "congrats on the round". Funding news is only
+  how he found them; it must not appear in the email or the subject.
+- Facts about Kartik come ONLY from the resume items given. Never add skills, numbers, employers, titles or projects.
+  Use a real number from the chosen item when it has one, exactly as written.
 
-Structure (plain paragraphs, no list, no headings, no markdown):
-1. Greeting: "Hi <first name>," if a contact name is given, otherwise "Hi <Company> team,".
-2. One or two sentences on something specific and recent they did, said naturally, the way a person who read it would say it.
-3. Why it connects to something he built: the 1 or 2 most relevant resume items, concrete and short.
-4. The ask: he wants to join the team as <role> (name the job post title if there is one) and asks for a 15-minute call or to be considered. Mention his resume is attached.
-   If the request says "Track: funded", there is NO job post: congratulate them on the specific funding round from the brief (it is the
-   recent fact to use), say he would like to join the engineering team as they grow, and ask for a 15-minute call. Never say or imply
-   that they posted a job, an opening, a vacancy or a role.
-5. A short sign-off line such as "Thanks," on its own line. Do NOT write his name, links or phone; they are added automatically.
+Shape (plain paragraphs, no list, no headings, no markdown, no links; his GitHub is in the signature):
+1. The greeting line exactly as given in the request.
+2. The specific thing they built and why it genuinely excites him (one or two sentences).
+3. One concrete thing he built that connects to it, with its real number if there is one.
+4. The ask in his own voice, for example "I'd love to be part of what you're building. Would you give me a chance?" and a 15-minute call.
+   Mention that his resume is attached. If the request says "Track: funded" there is no job post: never say or imply they posted
+   a job, an opening, a vacancy or a role.
+5. A short sign-off such as "Thanks," on its own line. Do NOT write his name, links or phone; they are added automatically.
 
-Style rules (hard):
-- Body 125 to 160 words before the sign-off. First person, warm and direct, like a real person typing.
-- Never use: "I hope this email finds you well", "passionate", "leverage", "synergy", "delve", "support you", "cutting-edge",
-  "thrilled", "dynamic team", "perfect fit", "Dear Hiring Manager".
-- No em dashes. At most one exclamation mark. No bullet points. No flattery stacks (one sincere compliment at most).
-- Subject: short and specific, under 70 characters, like "Backend developer (Node.js) – Kartik, re: <their product>". No clickbait.
-Return JSON with subject, body (greeting to sign-off), and the claims you made with their sources.`;
+Style rules (hard, checked in code):
+- Body 90 to 140 words before the sign-off. At most 3 sentences may start with "I"; vary how sentences begin.
+- Never use: "I hope this email finds you well", "I am excited to", "I am thrilled to", "passionate about", "leverage",
+  "I came across", "delve", "synergy", "reach out", "I wanted to", "cutting-edge", "innovative", "Dear Hiring Manager".
+- No dashes as punctuation (no em dash). At most one exclamation mark. One sincere compliment at most.
+- Do not open the way the recent emails listed in the request open; write a fresh first sentence.
+- Subject: what a person would type to someone they respect, under 60 characters, about their product or his related work.
+  No "Application for", no "Opportunity", no colon, no emoji, no funding, nothing in capitals.
+  Good: "Your reconciliation engine and a pipeline I built". Bad: "Application for Backend Role: Kartik".
+Return JSON with subject, body (greeting to sign-off), and the company claims you made with their sources.`;
 
 export const EMAIL_SCHEMA = obj({
   subject: str,
@@ -98,8 +104,9 @@ export const EMAIL_SCHEMA = obj({
 
 export const FOLLOWUP_SYSTEM = `You write a short, polite follow-up to a job application email that got no reply after about a week.
 2 to 4 sentences, 40 to 80 words before the sign-off, first person, plain text. Refer back to the first email in one line,
-add nothing new about the candidate except what is in the original email, restate the ask (a 15-minute call or to be considered),
-and make it easy to say no. No guilt, no "just bumping this", no "circling back", no em dashes, no lists.
+add nothing new about the candidate except what is in the original email, restate the ask (a 15-minute call or a chance to join),
+and make it easy to say no. No guilt, no "just bumping this", no "circling back", no em dashes, no lists, no links,
+and never mention funding, rounds or investors.
 End with "Thanks," on its own line; his name and links are added automatically. Return JSON with body only.`;
 
 export const FOLLOWUP_SCHEMA = obj({ body: str });

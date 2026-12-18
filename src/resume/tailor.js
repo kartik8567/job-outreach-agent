@@ -83,6 +83,50 @@ function textScore(t, base, scores) {
   return total;
 }
 
+// ---------------------------------------------------------------- the startup's field
+// Detected from the research brief (what they build, who for, recent work, stack) and the job title. Each field
+// moves the matching skills, bullets and projects forward. Order and selection only: the text never changes.
+export const FIELDS = [
+  {
+    key: 'ai', label: 'an AI / LLM startup',
+    re: /\b(ai|genai|generative|llms?|gpt|chatbots?|copilots?|agents?|agentic|rag|machine learning|ml|nlp|embeddings?|vector|voice ai|computer vision|speech)\b/gi,
+    skills: ['claude and openai apis', 'rag', 'vector search', 'ai agents and tool calling', 'prompt engineering', 'python'],
+    work: /\b(rag|retrieval|chatbot|claude|llm|embeddings|knowledge base|ai)\b/i,
+    first: 'the RAG chatbot and LLM skills',
+  },
+  {
+    key: 'fintech', label: 'a fintech / payments startup',
+    re: /\b(fintech|payments?|upi|lending|loans?|credit|banking|neo-?bank|invoices?|invoicing|reconcil\w*|wallets?|insurance|insurtech|accounting|ledgers?|billing|checkout|razorpay|stripe|treasury|payouts?)\b/gi,
+    skills: ['webhooks', 'background jobs and queues', 'postgresql', 'transactions', 'schema design', 'rest apis', 'razorpay'],
+    work: /\b(payment|razorpay|checkout|pipeline|duplicates?|de-?dup\w*|webhooks?|records|transactions?)\b/i,
+    first: 'payments and data pipeline work',
+  },
+  {
+    key: 'devtools', label: 'a developer tools / infrastructure startup',
+    re: /\b(developer (?:tools?|platform|experience|workflows?)|for (?:developers|engineers|engineering teams)|devtools?|sdks?|api (?:platform|gateway|management)|infrastructure|infra|devops|ci\/cd|observability|monitoring|kubernetes|deploy(?:s|ments?)?|open[- ]source|platform engineering|databases?|backend as a service|serverless|cli)\b/gi,
+    skills: ['docker', 'github actions ci/cd', 'kubernetes', 'aws (ec2, s3, ecs, rds, lambda)', 'node.js', 'rest apis', 'background jobs and queues', 'microservices', 'nginx', 'linux'],
+    work: /\b(docker|ci|github actions|worker|ecs|rds|backend|express api|migrations|queue)\b/i,
+    first: 'Docker, CI and backend work',
+  },
+];
+
+// The field with the most matches in the startup's own description (at least 2), or null.
+export function detectField(text) {
+  const t = String(text || '');
+  let best = null;
+  for (const f of FIELDS) {
+    const n = (t.match(f.re) || []).length;
+    if (n >= 2 && (!best || n > best.n)) best = { field: f, n };
+  }
+  return best?.field || null;
+}
+
+// Text that says what the startup does, from the stored research brief.
+export function fieldText(brief = {}) {
+  return [brief.what_they_build?.text, brief.who_for?.text, ...(brief.recent || []).map((r) => r.text),
+    ...(brief.tech_stack || []).map((t) => t.name)].filter(Boolean).join('\n');
+}
+
 const byScoreStable = (arr, score) => arr.map((x, i) => ({ x, i, s: score(x) })).sort((a, b) => (b.s - a.s) || (a.i - b.i)).map((o) => o.x);
 
 export const MAX_PROJECTS = 4;
@@ -92,9 +136,17 @@ export const MIN_PROJECTS = 3;
  * tailorResume(base, { jobTitle, jobText, stack }) -> { resume, changes, role, scores }
  * The output uses only objects copied from `base` (same ids, same text).
  */
-export function tailorResume(base, { jobTitle = '', jobText = '', stack = [] } = {}) {
+export function tailorResume(base, { jobTitle = '', jobText = '', stack = [], about = '' } = {}) {
   const text = `${jobTitle}\n${jobText}`;
   const scores = scoreSkills(base, { jobText: text, stack });
+  // The startup's field (from the research brief) adds weight to its core skills and related work.
+  const field = detectField(about || '');
+  if (field) {
+    for (const g of base.skills) for (const it of g.items) {
+      if (keysFor(it.text).some((k) => field.skills.includes(k))) scores.set(it.id, scores.get(it.id) + 3);
+    }
+  }
+  const workBoost = (t, n) => (field && field.work.test(t) ? n : 0);
   const groupScore = (g) => g.items.reduce((a, it) => a + scores.get(it.id), 0);
   const changes = [];
 
@@ -115,13 +167,14 @@ export function tailorResume(base, { jobTitle = '', jobText = '', stack = [] } =
 
   // Experience: jobs stay in date order; bullets inside each job are reordered by relevance.
   const experience = base.experience.map((e) => {
-    const bullets = byScoreStable(e.bullets, (b) => textScore(b.text, base, scores));
+    const bullets = byScoreStable(e.bullets, (b) => textScore(b.text, base, scores) + workBoost(b.text, 3));
     if (bullets[0].id !== e.bullets[0].id) changes.push({ kind: 'experience', text: `${e.org}: "${bullets[0].text.slice(0, 70)}..." moved to the top` });
     return { ...e, bullets };
   });
 
   // Projects: the most relevant MIN..MAX projects, most relevant first.
-  const ranked = byScoreStable(base.projects, (p) => textScore(`${p.stack} ${p.bullets.map((b) => b.text).join(' ')}`, base, scores));
+  const projectText = (p) => `${p.name} ${p.stack} ${p.bullets.map((b) => b.text).join(' ')}`;
+  const ranked = byScoreStable(base.projects, (p) => textScore(projectText(p), base, scores) + workBoost(projectText(p), 6));
   const keep = Math.max(MIN_PROJECTS, Math.min(MAX_PROJECTS, base.projects.length));
   const projects = ranked.slice(0, keep);
   const left = base.projects.filter((p) => !projects.includes(p)).map((p) => p.name);
@@ -130,7 +183,10 @@ export function tailorResume(base, { jobTitle = '', jobText = '', stack = [] } =
   }
 
   const resume = { ...base, summary, skills, experience, projects };
-  return { resume, changes, role, matched: [...scores].filter(([, s]) => s > 0).length };
+  const why = field
+    ? `Looks like ${field.label}, so ${field.first} come first: ${projects.slice(0, 2).map((p) => p.name).join(' and ')}.`
+    : (jobTitle ? `Ordered by the job post: ${projects.slice(0, 2).map((p) => p.name).join(' and ')} match it best.` : 'No clear field: your strongest backend projects first.');
+  return { resume, changes, role, field: field?.key || null, why, matched: [...scores].filter(([, s]) => s > 0).length };
 }
 
 // ---------------------------------------------------------------- validation

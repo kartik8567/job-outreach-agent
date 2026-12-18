@@ -17,6 +17,8 @@ import { RESEARCH_NOTES_SYSTEM, RESEARCH_STRUCTURE_SYSTEM, BRIEF_SCHEMA } from '
 // Order matters: the crawler reads them in this order until its page limit.
 const PAGE_KINDS = [
   ['about', /\/(about|about-us|company|who-we-are|our-story)\b/i],
+  // Founders / CEO / CTO are usually named here (used to find a founder's own published address).
+  ['team', /\/(team|our-team|founders|leadership|people)\b/i],
   ['careers', /\/(careers?|jobs|join|join-us|work-with-us|hiring)\b/i],
   ['contact', /\/(contact|contact-us|reach-us)\b/i],
   ['blog', /\/(blog|engineering|tech-blog|tech|insights)\b/i],

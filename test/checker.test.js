@@ -32,8 +32,9 @@ test('the mock writer produces an email that passes every check', async () => {
   assert.equal(e.checker.passed, true);
   assert.ok(e.checker.claims.length >= 2);
   assert.ok(e.checker.claims.every((c) => c.verified));
-  assert.ok(e.rules.words >= 120 && e.rules.words <= 170, `words ${e.rules.words}`);
+  assert.ok(e.rules.words >= 90 && e.rules.words <= 140, `words ${e.rules.words}`);
   assert.ok(!e.body.includes('—'));
+  assert.doesNotMatch(`${e.subject}\n${e.body}`, /fund|raise|round|investor/i, 'funding is never mentioned');
 });
 
 test('deterministic layer: invented numbers and technologies about Kartik are caught', () => {
@@ -251,4 +252,14 @@ test('the job post the email answers is a source the checker can cite for the ro
   const withPost = await checkEmail({ companyId: id, company, brief, subject: 'Backend developer', text: 'Hi team,\n\nThanks,', jobPost: post, model: 'mock' });
   assert.match(prompt, new RegExp(`Job post title: ${post.title.replace(/[()]/g, '.')}`));
   assert.equal(withPost.passed, true, JSON.stringify(withPost.issues));
+});
+
+test('a new email does not reuse the opening or subject of a recent one (the writer is told, and the rule checks)', async () => {
+  const first = await writeEmail(id, { force: true });
+  const { rows: [other] } = await query(`INSERT INTO companies(name, domain, stage) VALUES ('Othercorp', 'othercorp.example', 'email_ready') RETURNING id`);
+  await query(`INSERT INTO emails(company_id, kind, to_email, subject, body) VALUES ($1, 'initial', 'jobs@othercorp.example', $2, $3)`, [other.id, first.subject, first.body]);
+  const second = await writeEmail(id, { force: true });
+  assert.notEqual(second.subject, first.subject);
+  assert.notEqual(second.body.split('\n')[2], first.body.split('\n')[2]);
+  assert.equal(second.needs_review, false, JSON.stringify(second.rules.issues));
 });

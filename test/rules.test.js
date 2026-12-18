@@ -8,31 +8,31 @@ import { signature, loadProfile } from '../src/lib/profile.js';
 const sig = signature(loadProfile());
 const filler = (n) => Array.from({ length: n }, (_, i) => `word${i}`).join(' ');
 const body = (text) => assembleBody(text, sig).body;
-const good = `Hi Ledgerly team,\n\n${filler(130)}.\n\nThanks,`;
+const good = `Hi Ledgerly team,\n\n${filler(110)}.\n\nThanks,`;
 
-test('a clean 130-word body passes', () => {
-  const r = checkRules({ subject: 'Backend developer (Node.js) – Kartik, re: AutoMatch', body: body(good), signature: sig });
+test('a clean 110-word body passes', () => {
+  const r = checkRules({ subject: 'AutoMatch and a pipeline I built', body: body(good), signature: sig });
   assert.equal(r.passed, true, JSON.stringify(r.issues));
-  assert.ok(r.words >= 120 && r.words <= 170);
+  assert.ok(r.words >= 90 && r.words <= 140);
 });
 
 test('word count is enforced on what the model wrote, not the signature', () => {
-  const short = checkRules({ subject: 'Backend developer', body: body(`Hi team,\n\n${filler(80)}.\n\nThanks,`), signature: sig });
+  const short = checkRules({ subject: 'Backend developer', body: body(`Hi team,\n\n${filler(60)}.\n\nThanks,`), signature: sig });
   assert.ok(short.issues.some((i) => i.rule === 'word_count' && /minimum/.test(i.detail)));
-  const long = checkRules({ subject: 'Backend developer', body: body(`Hi team,\n\n${filler(200)}.\n\nThanks,`), signature: sig });
+  const long = checkRules({ subject: 'Backend developer', body: body(`Hi team,\n\n${filler(160)}.\n\nThanks,`), signature: sig });
   assert.ok(long.issues.some((i) => i.rule === 'word_count' && /maximum/.test(i.detail)));
   assert.equal(wordCount(sig) > 3, true);
 });
 
 test('banned phrases are caught, case-insensitively', () => {
   for (const phrase of ['I hope this email finds you well', 'I am Passionate about APIs', 'we can leverage this', 'real synergy', 'let me delve into', 'I want to support you']) {
-    const r = checkRules({ subject: 'Backend developer', body: body(`Hi team,\n\n${phrase}. ${filler(125)}.\n\nThanks,`), signature: sig });
+    const r = checkRules({ subject: 'Backend developer', body: body(`Hi team,\n\n${phrase}. ${filler(100)}.\n\nThanks,`), signature: sig });
     assert.ok(r.issues.some((i) => i.rule === 'banned_phrase'), `not caught: ${phrase}`);
   }
 });
 
 test('em dashes are rejected in body and subject; the en dash in the subject format is allowed', () => {
-  const r1 = checkRules({ subject: 'Backend developer', body: body(`Hi team,\n\nI built it — fast. ${filler(125)}.\n\nThanks,`), signature: sig });
+  const r1 = checkRules({ subject: 'Backend developer', body: body(`Hi team,\n\nI built it — fast. ${filler(100)}.\n\nThanks,`), signature: sig });
   assert.ok(r1.issues.some((i) => i.rule === 'em_dash'));
   const r2 = checkRules({ subject: 'Backend developer — Kartik', body: body(good), signature: sig });
   assert.ok(r2.issues.some((i) => i.rule === 'em_dash'));
@@ -41,11 +41,11 @@ test('em dashes are rejected in body and subject; the en dash in the subject for
 });
 
 test('at most one exclamation mark, no bullet lists, no placeholders', () => {
-  const bang = checkRules({ subject: 'Backend developer', body: body(`Hi team!\n\nGreat work! ${filler(125)}.\n\nThanks,`), signature: sig });
+  const bang = checkRules({ subject: 'Backend developer', body: body(`Hi team!\n\nGreat work! ${filler(100)}.\n\nThanks,`), signature: sig });
   assert.ok(bang.issues.some((i) => i.rule === 'exclamation'));
-  const one = checkRules({ subject: 'Backend developer', body: body(`Hi team,\n\nGreat work! ${filler(125)}.\n\nThanks,`), signature: sig });
+  const one = checkRules({ subject: 'Backend developer', body: body(`Hi team,\n\nGreat work! ${filler(100)}.\n\nThanks,`), signature: sig });
   assert.ok(!one.issues.some((i) => i.rule === 'exclamation'));
-  const bullets = checkRules({ subject: 'Backend developer', body: body(`Hi team,\n\n${filler(120)}\n- built a CRM\n- built a bot\n\nThanks,`), signature: sig });
+  const bullets = checkRules({ subject: 'Backend developer', body: body(`Hi team,\n\n${filler(100)}\n- built a CRM\n- built a bot\n\nThanks,`), signature: sig });
   assert.ok(bullets.issues.some((i) => i.rule === 'bullets'));
   const ph = checkRules({ subject: 'Backend developer at [Company Name]', body: body(good), signature: sig });
   assert.ok(ph.issues.some((i) => i.rule === 'placeholder'));
@@ -62,7 +62,7 @@ test('assembleBody drops any name the model wrote after the sign-off and appends
   const out = assembleBody('Hi team,\n\nHello there.\n\nThanks,\nKartik\nlinkedin.com/in/someone-else', sig);
   assert.ok(out.body.endsWith(sig));
   assert.ok(!out.body.includes('someone-else'));
-  assert.match(out.body, /linkedin\.com\/in\/kartik-kuhar/);
+  assert.doesNotMatch(out.body, /linkedin/, 'the signature carries one link only');
   assert.match(out.body, /github\.com\/kartik8567/);
 });
 

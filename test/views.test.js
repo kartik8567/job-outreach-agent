@@ -166,7 +166,8 @@ test('the review screen gets the same writing rules and the signature the server
   assert.doesNotMatch(src, /^import /m, 'rules.js must stay import-free to run in the browser');
   const id = await companyId('ledgerly.example');
   const c = await (await call('GET', `/api/companies/${id}`)).json();
-  assert.match(c.signature, /linkedin\.com\/in\/kartik-kuhar/);
+  assert.match(c.signature, /github\.com\/kartik8567/);
+  assert.doesNotMatch(c.signature, /linkedin/, 'one link only in the signature');
   for (const page of ['home', 'company', 'settings', 'activity', 'app', 'login']) {
     assert.equal((await fetch(`${base}/assets/${page}.js`)).status, 200, page);
   }

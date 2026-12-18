@@ -1,6 +1,6 @@
 // Review screen for one company: email editor with live rule checks, why this company, the tailored resume, history.
-import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce } from './app.js?v=20261218c';
-import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218c';
+import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce } from './app.js?v=20261218d';
+import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218d';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -14,7 +14,10 @@ const SOURCE_WORDS = {
   careers_page: ['Published on their careers page', 3], contact_page: ['Published on their contact page', 3], about_page: ['Published on their about page', 3],
   job_post: ['Named in the job post', 3], web_page: ['Published on their website', 3], added_by_kartik: ['Added by you', 3],
   seen_in_search: ['Seen in a search result, not on their site', 2],
+  founder_github: ['Public email on their own GitHub profile', 3], founder_readme: ['Written in their GitHub profile README', 3],
+  founder_site: ['Published on their personal site', 3], company_site: ['Published on the company site', 3],
 };
+const CONTACT_TYPE = { founder: 'Founder / CEO / CTO, their own address', company: 'Company inbox', person: 'A named person, their own address' };
 
 const card = (attrs, title, actions, ...body) => el('section', { class: 'card', ...attrs },
   el('div', { class: 'card-header flex-wrap gap-2' }, title, actions ? el('div', { class: 'card-actions ms-auto d-flex flex-wrap align-items-center gap-2' }, actions) : null),
@@ -44,7 +47,7 @@ function queueNav() {
   const next = el('button', { class: 'btn btn-icon', type: 'button', 'aria-label': 'Next in review queue (J)', title: 'Next (J)', onclick: () => go(i + 1) }, icon('chevronR'));
   if (i === 0) disable(prev, 'This is the first one in the queue');
   if (i === q.length - 1) disable(next, 'This is the last one in the queue');
-  return el('div', { class: 'qnav' }, prev, el('span', { text: `${i + 1} of ${q.length} to review` }), next, el('span', { class: 'visually-hidden', text: 'Keys: J next, K previous, E edit, D draft' }));
+  return el('div', { class: 'qnav' }, prev, el('span', { text: `${i + 1} of ${q.length} to review` }), next, el('span', { class: 'visually-hidden', text: 'Keys: J next, K previous, E edit, D draft. Send has no shortcut.' }));
 }
 
 function head() {
@@ -88,13 +91,17 @@ function steps() {
 function banners() {
   const k = S.status.key;
   const out = [];
+  if (D.sendStatus?.paused) {
+    out.push(banner('bad', 'alert', 'Sending is paused', `${D.sendStatus.paused.reason || 'A bounce was detected'}. Nothing is sent until you resume it in Settings.`,
+      el('a', { class: 'btn btn-sm', href: '/settings#sending' }, 'Open Settings')));
+  }
   if (k === 'working') out.push(banner('info', 'clock', `${S.status.label}...`, 'This takes about a minute. The page updates by itself.', steps()));
   if (k === 'error') {
     out.push(banner('bad', 'alert', 'This company hit a problem', S.status.detail || 'Something went wrong.',
       el('button', { type: 'button', class: initialEmail() ? 'btn btn-sm' : 'btn btn-sm btn-primary', onclick: (e) => retry(e.currentTarget) }, icon('refresh'), 'Retry')));
   }
   if (k === 'needs_website') out.push(websiteForm());
-  if (k === 'check') out.push(banner('warn', 'eye', 'Needs your check before drafting', S.status.detail || 'Read the email and the fact check carefully.'));
+  if (k === 'check') out.push(banner('warn', 'eye', 'Needs your check before sending', S.status.detail || 'Read the email and the fact check carefully.'));
   if (k === 'no_contact') {
     out.push(banner('info', 'info', 'No public email address was found',
       'The system never guesses addresses. Apply on their careers page, or add an address you found published on a public page.',
@@ -143,6 +150,11 @@ const RULE_ROWS = [
   ['placeholder', () => 'No unfilled placeholders'],
   ['subject', () => 'Subject short and plain'],
   ['markdown', () => 'Plain text, no markdown'],
+  ['funding', () => 'No funding, rounds or investors'],
+  ['i_sentences', () => 'At most 3 sentences start with "I"'],
+  ['links', () => 'At most one link (GitHub)'],
+  ['greeting', () => 'Greets them by name or as their team'],
+  ['repeat', () => 'Opening and subject unlike recent emails'],
 ];
 
 function emailCard(email) {
@@ -175,7 +187,7 @@ function emailCard(email) {
   body.addEventListener('input', fit);
 
   function refresh() {
-    const r = checkRules({ subject: subject.value, body: body.value, signature: D.signature });
+    const r = checkRules({ subject: subject.value, body: body.value, signature: D.signature, track: D.company.track || 'job' });
     const inRange = r.words >= BODY_MIN_WORDS && r.words <= BODY_MAX_WORDS;
     counter.textContent = `${r.words} words`;
     counter.className = `badge counter bg-${inRange ? 'green' : 'red'}-lt`;
@@ -217,23 +229,46 @@ function emailCard(email) {
     el('div', { class: 'card-footer' }, actionsBar(email)));
 }
 
+// The Send button: one email, from his Gmail, after a confirm naming the recipient. Disabled with the reason.
+function sendControls(email) {
+  const v = D.send?.[email.id] || {};
+  if (v.state === 'queued') {
+    return [el('span', { class: 'badge bg-blue-lt badge-lg' }, icon('clock'), el('span', { class: 'pl', text: `Queued, sends at ${hhmm(v.scheduledAt)}` })),
+      el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => cancelSend(e.currentTarget, email) }, 'Cancel send')];
+  }
+  if (v.state === 'sending') return [el('span', { class: 'badge bg-blue-lt badge-lg' }, icon('send'), el('span', { class: 'pl', text: 'Sending now' }))];
+  const btn = el('button', { type: 'button', class: 'btn btn-primary', id: 'send-btn', onclick: (e) => sendEmail(e.currentTarget, email) }, icon('send'), email.kind === 'followup' ? 'Send follow-up' : 'Send');
+  const out = [btn];
+  if (!v.can) {
+    disable(btn, v.reason || 'Cannot send right now');
+    out.push(el('span', { class: 'note send-why', text: v.reason || 'Cannot send right now' }));
+    if (v.code === 'needs_review') out.push(el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => markChecked(e.currentTarget, email) }, icon('check'), 'I checked it'));
+  }
+  if (v.error && v.state === 'failed') out.push(el('span', { class: 'note text-danger', text: `Last try failed: ${v.error}` }));
+  return out;
+}
+
+const hhmm = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+
 function actionsBar(email) {
   const gmailOn = D.gmail?.connected;
   const bar = el('div', { class: 'actions-bar' });
   if (email.status === 'ready') {
-    const primary = el('button', { type: 'button', class: 'btn btn-primary', id: 'draft-btn', onclick: (e) => createDraft(e.currentTarget, email) },
+    const queued = ['queued', 'sending'].includes(D.send?.[email.id]?.state);
+    const primary = el('button', { type: 'button', class: 'btn', id: 'draft-btn', onclick: (e) => createDraft(e.currentTarget, email) },
       icon(gmailOn ? 'mail' : 'download'), gmailOn ? 'Create Gmail draft' : 'Download .eml');
     if (!email.to_email) disable(primary, 'Add a contact first');
-    bar.append(primary,
+    if (queued) disable(primary, 'Queued to send; cancel the send first');
+    bar.append(...sendControls(email), primary,
       el('button', { type: 'button', class: 'btn', onclick: (e) => regenerate(e.currentTarget) }, icon('refresh'), 'Regenerate'),
       el('button', { type: 'button', class: 'btn', onclick: editContact }, icon('edit'), 'Edit contact'));
     if (!gmailOn) bar.append(el('span', { class: 'note', text: 'Gmail is not connected, so the email downloads as a file you can open in your mail app.' }));
   } else if (email.status === 'drafted') {
-    bar.append(el('a', { class: 'btn btn-primary', href: 'https://mail.google.com/mail/u/0/#drafts', target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open Gmail drafts'),
-      el('span', { class: 'note', text: 'Read it in Gmail and press Send yourself. This app never sends.' }));
+    bar.append(...sendControls(email), el('a', { class: 'btn', href: 'https://mail.google.com/mail/u/0/#drafts', target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open Gmail drafts'),
+      el('span', { class: 'note', text: 'Send here sends this Gmail draft as it is now (edits you made in Gmail included).' }));
     if (D.mode === 'mock') bar.append(el('button', { type: 'button', class: 'btn btn-sm btn-ghost-secondary', onclick: (e) => mockAct(e.currentTarget, 'simulate-send', { daysAgo: 7 }, 'Marked as sent 7 days ago (demo)') }, 'Simulate send (demo)'));
   } else if (email.status === 'sent') {
-    bar.append(el('span', { class: 'note', text: `Sent ${fmtDate(email.sent_at)}. Waiting for a reply.` }));
+    bar.append(el('span', { class: 'note', text: email.send_state === 'bounced' ? `Bounced ${fmtDate(email.bounced_at)}. This address is now on the do-not-contact list.` : `Sent ${fmtDate(email.sent_at)}${email.sent_via === 'app' ? ' from the dashboard' : ''}. Waiting for a reply.` }));
     if (D.mode === 'mock') bar.append(el('button', { type: 'button', class: 'btn btn-sm btn-ghost-secondary', onclick: (e) => mockAct(e.currentTarget, 'simulate-reply', {}, 'Reply simulated (demo)') }, 'Simulate reply (demo)'));
   }
   bar.append(el('span', { class: 'spacer' }));
@@ -258,7 +293,7 @@ function whyCard() {
         f.date ? el('span', { class: 'date', text: fmtDate(f.date) }) : null,
         f.url ? el('a', { class: 'src', href: f.url, target: '_blank', rel: 'noopener noreferrer', text: f.publisher || hostOf(f.url) || 'article' }) : null),
       f.title ? el('p', { class: 'small text-secondary mb-1', text: f.title }) : null,
-      el('p', { class: 'small text-secondary mb-0', text: 'No job post: the email congratulates them on the round and asks to join as an engineer.' }));
+      el('p', { class: 'small text-secondary mb-0', text: 'Found through funding news. The email is about what they build and never mentions the round.' }));
   }
   if (post) {
     const alert = post.source?.startsWith('alert:') ? post.source.slice(6) : null;
@@ -297,12 +332,18 @@ function contactBlock() {
   if (!c) return el('div', {}, sub('Contact'), el('p', { class: 'small text-secondary mb-0', text: 'No public address found.' }));
   const [how, level] = SOURCE_WORDS[c.source_kind] || ['Found on a public page', 2];
   const conf = el('span', { class: `conf c${level}`, 'aria-hidden': 'true' }, el('i'), el('i'), el('i'));
+  const type = c.contact_type || (c.name ? 'person' : 'company');
+  const leaders = (D.people || []).filter((p) => /founder|ceo|cto/i.test(p.role));
   return el('div', {}, sub('Contact'),
     el('dl', { class: 'kv' },
       el('dt', { text: 'Email' }), el('dd', { text: c.email }),
+      el('dt', { text: 'Type' }), el('dd', {}, type === 'founder' ? badge('green', CONTACT_TYPE.founder, { iconName: 'user' }) : CONTACT_TYPE[type] || type),
       c.name ? [el('dt', { text: 'Name' }), el('dd', { text: `${c.name}${c.role ? `, ${c.role}` : ''}` })] : null,
+      c.greet_name ? [el('dt', { text: 'Greets' }), el('dd', { text: `${c.greet_name} (named on their site)` })] : null,
       el('dt', { text: 'Confidence' }), el('dd', {}, conf, `${level === 3 ? 'High' : 'Medium'}: ${how}`),
-      el('dt', { text: 'Source' }), el('dd', {}, extLink(c.source_url))),
+      el('dt', { text: 'Proof' }), el('dd', {}, extLink(c.source_url))),
+    leaders.length ? el('div', { class: 'small text-secondary mt-2' }, 'Founders found: ',
+      ...leaders.flatMap((p, i) => [i ? '; ' : '', `${p.name} (${p.role}) `, extLink(p.source_url, hostOf(p.source_url))])) : null,
     el('button', { type: 'button', class: 'btn btn-sm btn-ghost-secondary mt-2', onclick: editContact }, icon('edit'), 'Edit contact'));
 }
 
@@ -355,6 +396,7 @@ async function loadResume(box) {
   el('div', { class: 'row g-3' },
     el('div', { class: 'col-lg-7' }, frame),
     el('div', { class: 'col-lg-5' },
+      tailored && row.why ? el('p', { class: 'small mb-2' }, el('strong', { text: 'Why these projects first: ' }), row.why) : null,
       el('h3', { class: 'h4', text: 'What changed vs your base resume' }), changes,
       tailored ? el('p', { class: 'small text-secondary mt-3 mb-0' }, `${row.role} focus, ${row.pages} page${row.pages === 1 ? '' : 's'}. `,
         'Only order and selection change. Every word comes from your base resume, checked in code before the PDF is made.') : null)));
@@ -376,9 +418,10 @@ function followupCard() {
   return card({}, cardTitle('Follow-up'),
     statusPill({ key: f.status === 'ready' ? 'followup' : 'followup_drafted', tone: f.status === 'ready' ? 'accent' : 'progress', icon: 'reply', label: f.status === 'ready' ? 'Ready' : f.status === 'drafted' ? 'Draft in Gmail' : f.status }),
     el('div', { class: 'card-body' },
-      el('p', { class: 'small text-secondary', text: 'Goes in the same Gmail thread. Only a draft: you press Send.' }),
+      el('p', { class: 'small text-secondary', text: 'Goes in the same Gmail thread. It is never sent on its own: press Send, or send the draft from Gmail.' }),
       el('div', { class: 'reply', text: `${f.subject}\n\n${f.body}` })),
-    f.status === 'ready' ? el('div', { class: 'card-footer' }, el('button', { type: 'button', class: 'btn btn-primary', onclick: (e) => createDraft(e.currentTarget, f) }, icon('mail'), D.gmail?.connected ? 'Create follow-up draft' : 'Download .eml')) : null);
+    ['ready', 'drafted'].includes(f.status) ? el('div', { class: 'card-footer' }, el('div', { class: 'actions-bar' }, ...sendControls(f),
+      f.status === 'ready' ? el('button', { type: 'button', class: 'btn', onclick: (e) => createDraft(e.currentTarget, f) }, icon('mail'), D.gmail?.connected ? 'Create follow-up draft' : 'Download .eml') : null)) : null);
 }
 
 function replyCard() {
@@ -447,6 +490,36 @@ async function createDraft(btn, email) {
     location.href = out.url;
     toast('Downloaded the .eml file with the resume attached. Open it in your mail app to send.', { tone: 'info' });
   }
+}
+
+async function sendEmail(btn, email) {
+  if (email.kind === 'initial' && dirty && !(await save(null, email))) return;
+  const att = email.kind === 'initial' ? (document.getElementById('att-name')?.textContent || 'your resume') : null;
+  const ok = await confirmDialog({
+    title: `Send to ${email.to_email}?`,
+    body: `One email from ${D.gmail?.email || D.fromEmail} to ${email.to_email}${att ? `, with ${att} attached` : ''}. It goes out from your Gmail and cannot be unsent.`,
+    confirm: 'Send now',
+  });
+  if (!ok) return;
+  const out = await act(btn, 'Sending', () => api('POST', `/api/emails/${email.id}/send`), { fail: 'Not sent' });
+  if (!out) { await load(); return; }
+  if (out.sent) toast(out.already ? 'It was already sent.' : 'Sent from your Gmail.');
+  else if (out.queued) toast(`Queued. It sends at ${hhmm(out.at)} (one email every few minutes).`);
+  else if (out.held) toast(`Held: ${out.held}`, { tone: 'info' });
+  dirty = false;
+  await load();
+}
+
+async function cancelSend(btn, email) {
+  const out = await act(btn, 'Cancelling', () => api('POST', `/api/emails/${email.id}/send/cancel`), { ok: 'Send cancelled' });
+  if (out) await load();
+}
+
+async function markChecked(btn, email) {
+  const ok = await confirmDialog({ title: 'Mark this email as checked?', body: 'You read the flagged claims and the email is correct as it is. It can then be sent.', confirm: 'Yes, I checked it' });
+  if (!ok) return;
+  const out = await act(btn, 'Saving', () => api('POST', `/api/emails/${email.id}/reviewed`), { ok: 'Marked as checked' });
+  if (out) await load();
 }
 
 async function regenerate(btn) {

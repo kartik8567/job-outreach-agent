@@ -1,11 +1,11 @@
-# Connect Gmail (drafts only)
+# Connect Gmail
 
 The agent needs two Gmail permissions:
 
-* **gmail.compose**: create drafts in your mailbox.
+* **gmail.compose**: create drafts, and send an email when you press Send on it in the dashboard.
 * **gmail.readonly**: see when you sent a draft and whether the company replied.
 
-It never sends email. You set up the Google side yourself, below, about 15 minutes, once. The app does not create Google accounts, projects or credentials.
+It never sends anything on its own: an email goes out only when you press Send on it. You set up the Google side yourself, below, about 15 minutes, once. The app does not create Google accounts, projects or credentials.
 
 Do every step while signed in to the **new name-based Gmail** you will send applications from (for example `kartik.kuhar.dev@gmail.com`). Your other Google accounts stay out of it.
 
@@ -72,7 +72,7 @@ docker compose up -d --build
 5. Tick **both** boxes (create drafts, and read your email) and click **Continue**.
 6. You land back on Settings with "Gmail connected". The refresh token is stored encrypted in Postgres.
 
-Test it: open any company in **Email ready** and click **Create Gmail draft**. The draft appears in Gmail, in **Drafts**, with the resume attached. Read it, then press Send yourself.
+Test it: open any company in **Email ready** and click **Create Gmail draft**. The draft appears in Gmail, in **Drafts**, with the resume attached. Send it from Gmail, or press **Send** on the company page.
 
 ## Keeping the connection alive
 

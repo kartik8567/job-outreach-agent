@@ -1,5 +1,5 @@
-// Stage 5: put the email into Gmail as a DRAFT with the resume attached. Nothing here can send mail:
-// the providers only expose drafts.create and read calls. Kartik presses Send himself.
+// Stage 5: put the email into Gmail as a DRAFT with the resume attached. Nothing here sends mail: sending
+// happens only in send.js, when Kartik presses Send on the dashboard (or in Gmail himself).
 import fs from 'node:fs';
 import path from 'node:path';
 import { query } from '../db/pool.js';
@@ -30,6 +30,7 @@ export async function createGmailDraft(emailId) {
   const { gmail } = await providers();
   const e = await loadEmail(emailId);
   if (e.status !== 'ready') throw new Error('This email is already in Gmail');
+  if (e.send_state === 'queued' || e.send_state === 'sending') throw new Error('This email is queued to send from the dashboard');
   if (!e.to_email) throw new Error('No recipient');
   if (await isSuppressed(e.domain) || await isSuppressed(e.to_email)) throw new Error(`${e.domain} is on the suppression list`);
   const status = await gmail.status();
@@ -76,7 +77,7 @@ export async function autoDraftReady({ limit = 20 } = {}) {
   if (!(await gmail.status()).connected) return { drafted: 0, skipped: 'gmail not connected' };
   const { rows } = await query(
     `SELECT e.id FROM emails e JOIN companies c ON c.id=e.company_id
-     WHERE e.kind='initial' AND e.status='ready' AND NOT e.needs_review AND c.stage='email_ready'
+     WHERE e.kind='initial' AND e.status='ready' AND NOT e.needs_review AND e.send_state IS NULL AND c.stage='email_ready'
      ORDER BY e.created_at LIMIT $1`,
     [limit],
   );

@@ -8,7 +8,7 @@ import { query } from '../db/pool.js';
 import { config } from '../config.js';
 import { getSettings, logEvent } from '../lib/store.js';
 import { loadBaseHtml, parseResume, renderResume } from './base.js';
-import { tailorResume, validateTailored, MIN_PROJECTS } from './tailor.js';
+import { tailorResume, validateTailored, MIN_PROJECTS, fieldText } from './tailor.js';
 import { htmlToPdf } from './pdf.js';
 
 export const MAX_PAGES = 2;
@@ -40,6 +40,8 @@ async function jobContext(companyId) {
     jobTitle: posts[0]?.title || '',
     jobText: posts.map((p) => `${p.title}\n${p.description || ''}`).join('\n\n'),
     stack: (rb?.brief?.tech_stack || []).map((t) => t.name),
+    // What the startup builds (research brief): decides which field's work goes first.
+    about: fieldText(rb?.brief || {}),
   };
 }
 
@@ -50,7 +52,7 @@ async function jobContext(companyId) {
 export async function buildTailoredResume(companyId, { render = true } = {}) {
   const ctx = await jobContext(companyId);
   const { base, hash } = loadBase();
-  let { resume, changes, role } = tailorResume(base, ctx);
+  let { resume, changes, role, field, why } = tailorResume(base, ctx);
   const validation = validateTailored(base, resume);
   if (!validation.ok) throw new Error(`Tailored resume failed validation: ${validation.errors.join('; ')}`);
 
@@ -82,16 +84,32 @@ export async function buildTailoredResume(companyId, { render = true } = {}) {
   };
   const fileName = resumeFileName(ctx.company.name);
   const { rows: [row] } = await query(
-    `INSERT INTO resumes(company_id, role, tailored, changes, validation, file_name, pdf, pages, error, base_hash)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+    `INSERT INTO resumes(company_id, role, tailored, changes, validation, file_name, pdf, pages, error, base_hash, field, why)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
      ON CONFLICT (company_id) DO UPDATE SET role=EXCLUDED.role, tailored=EXCLUDED.tailored, changes=EXCLUDED.changes,
        validation=EXCLUDED.validation, file_name=EXCLUDED.file_name, pdf=EXCLUDED.pdf, pages=EXCLUDED.pages,
-       error=EXCLUDED.error, base_hash=EXCLUDED.base_hash, updated_at=now()
-     RETURNING company_id, use_tailored, role, changes, validation, file_name, pages, error, updated_at`,
-    [companyId, role, tailored, JSON.stringify(changes), validation, fileName, pdf, pages, error, hash],
+       error=EXCLUDED.error, base_hash=EXCLUDED.base_hash, field=EXCLUDED.field, why=EXCLUDED.why, updated_at=now()
+     RETURNING company_id, use_tailored, role, changes, validation, file_name, pages, error, field, why, updated_at`,
+    [companyId, role, tailored, JSON.stringify(changes), validation, fileName, pdf, pages, error, hash, field, why],
   );
   await logEvent(companyId, 'resume_tailored', { changes: changes.length, pages, error });
   return row;
+}
+
+// The tailored PDF for a company without storing anything (used for samples). Same rules as buildTailoredResume.
+export async function renderTailoredPdf(companyId) {
+  const ctx = await jobContext(companyId);
+  const { base } = loadBase();
+  let { resume, changes, field, why } = tailorResume(base, ctx);
+  const validation = validateTailored(base, resume);
+  if (!validation.ok) throw new Error(`Tailored resume failed validation: ${validation.errors.join('; ')}`);
+  let { pdf, pages } = await htmlToPdf(renderResume(resume));
+  while (pages > MAX_PAGES && resume.projects.length > MIN_PROJECTS) {
+    resume = { ...resume, projects: resume.projects.slice(0, -1) };
+    ({ pdf, pages } = await htmlToPdf(renderResume(resume)));
+  }
+  if (pages > MAX_PAGES) throw new Error(`Tailored resume is ${pages} pages`);
+  return { pdf, pages, changes, field, why, fileName: resumeFileName(ctx.company.name), projects: resume.projects.map((p) => p.name), skills: resume.skills.map((g) => `${g.label}: ${g.items.slice(0, 4).map((i) => i.text).join(', ')}`) };
 }
 
 // Rebuilds the full tailored structure from the stored ids (always from the current base resume).
@@ -114,7 +132,7 @@ export function applyStored(base, tailored) {
 
 export async function getResumeRow(companyId, { withPdf = false } = {}) {
   const { rows: [r] } = await query(
-    `SELECT company_id, use_tailored, role, tailored, changes, validation, file_name, pages, error, base_hash, updated_at
+    `SELECT company_id, use_tailored, role, tailored, changes, validation, file_name, pages, error, base_hash, field, why, updated_at
        ${withPdf ? ', pdf' : ''} FROM resumes WHERE company_id=$1`, [companyId]);
   return r || null;
 }
