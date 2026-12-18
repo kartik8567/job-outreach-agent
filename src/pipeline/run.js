@@ -8,6 +8,7 @@ import { scoreCandidates } from './score.js';
 import { researchCompany } from './research.js';
 import { findContact } from './contact.js';
 import { writeEmail } from './writer.js';
+import { skipIfContacted } from './contacted.js';
 import { autoDraftReady } from './drafts.js';
 import { buildTailoredResume } from '../resume/service.js';
 import { syncGmail, prepareFollowups } from './tracker.js';
@@ -33,6 +34,8 @@ async function advance(companyId) {
     const { rows: [c] } = await query('SELECT id, stage FROM companies WHERE id=$1', [companyId]);
     if (!c) return null;
     try {
+      // Already emailed under another name, domain or address: skipped, never researched or written to again.
+      if (['found', 'researched', 'contact_found'].includes(c.stage) && await skipIfContacted(c.id)) return 'skipped';
       if (c.stage === 'found') {
         // ICP + credibility gate: only companies at or above the threshold (or un-skipped by Kartik) are researched.
         if (!(await icpGate(c.id))) return 'skipped';

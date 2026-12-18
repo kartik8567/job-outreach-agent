@@ -18,6 +18,8 @@ import { setCompanyDomain } from '../pipeline/domains.js';
 import { screenCompany } from '../pipeline/icp.js';
 import { ICP_RULE_LABELS } from '../lib/icp-rules.js';
 import { refreshStoredChecker, briefSourceSet } from '../pipeline/checker.js';
+import { findContacted } from '../pipeline/contacted.js';
+import { emailTab, TAB_LABELS } from './emails.js';
 import { cleanUrl } from '../pipeline/research.js';
 import { writeEmail, saveEditedEmail } from '../pipeline/writer.js';
 import { createGmailDraft, exportEml, GmailNotConnectedError } from '../pipeline/drafts.js';
@@ -27,7 +29,7 @@ import { startAuth, finishAuth, oauthConfigured } from '../providers/gmail/googl
 import { log } from '../lib/log.js';
 import { mountViews, companyRows, startCompany } from './views.js';
 import { signature, loadProfile } from '../lib/profile.js';
-import { autoFixEmail, fixEstimate, withinDailyBudget } from '../pipeline/autofix.js';
+import { autoFixEmail, freeFixEmail, fixEstimate, withinDailyBudget } from '../pipeline/autofix.js';
 import { findWebsiteNow } from '../pipeline/website.js';
 import { mountEmailRoutes } from './emails.js';
 import { sourceNotes } from '../sources/jobapis.js';
@@ -218,10 +220,23 @@ export function createApp() {
     const sendNow = await sendStatus();
     const send = {};
     for (const e of emails.rows) send[e.id] = await sendView({ ...e, domain: company.domain }, sendNow);
+    // One category per email (the same as the Emails page), and whether this company was already emailed
+    // (its own sent email, or the same company under another name, domain or address).
+    const followupDays = (await getSettings()).followupDays;
+    const categories = {};
+    const fu = emails.rows.find((x) => x.kind === 'followup');
+    for (const e of emails.rows) {
+      const parent = e.parent_id ? emails.rows.find((x) => x.id === e.parent_id) : null;
+      const t = await emailTab({ ...e, stage: company.stage, company_replied: ['replied', 'interview'].includes(company.stage),
+        followup_id: e.kind === 'initial' ? fu?.id || null : null, parent_status: parent?.status || null }, sendNow, { followupDays });
+      categories[e.id] = { ...t, label: TAB_LABELS[t.tab] };
+    }
+    const own = emails.rows.find((x) => x.kind === 'initial');
+    const contacted = await findContacted({ emailId: own && !own.sent_at && !['sent', 'replied'].includes(own.status) ? own.id : null, companyId: id, name: company.name, domain: company.domain, toEmail: own?.to_email || null });
     res.json({
       company, mode, gmail: await gmail.status(),
       jobPosts: posts.rows, research: brief.rows[0] || null, contacts: contacts.rows, emails: emails.rows, events: events.rows,
-      people, send, sendStatus: sendNow, fromEmail: config.fromEmail, fixEstimate: await fixEstimate(),
+      people, send, categories, contacted, sendStatus: sendNow, fromEmail: config.fromEmail, fixEstimate: await fixEstimate(),
       cost_usd: costs.reduce((a, r) => a + r.usd, 0), usd_to_inr: USD_TO_INR,
       signature: safeSignature(),
     });
@@ -346,8 +361,13 @@ export function createApp() {
     res.json({ ok: true, ...out });
   }));
   app.post('/api/emails/:id/send/cancel', wrap(async (req, res) => res.json(await cancelSend(idParam(req)))));
-  // One click: rewrite an unsent email that fails the current rules (writer + checker, within today's budget).
+  // "Fix (free)": code repairs only, no model call.
   app.post('/api/emails/:id/autofix', wrap(async (req, res) => {
+    const out = await freeFixEmail(idParam(req));
+    res.json({ ok: true, free: true, ...out });
+  }));
+  // Paid rewrite (writer + checker, within today's budget). Refused unless a fact problem is left after the free fix.
+  app.post('/api/emails/:id/rewrite', wrap(async (req, res) => {
     const email = await autoFixEmail(idParam(req), { maxAttempts: 2 });
     res.json({ ok: true, email });
   }));

@@ -106,6 +106,10 @@ export function timeline(events) {
     else if (e.kind === 'send_error') out.push({ at: e.created_at, label: 'Send failed', detail: plainError(e.detail?.error), tone: 'bad' });
     else if (e.kind === 'bounced') out.push({ at: e.created_at, label: 'Bounced', detail: e.detail?.to || null, tone: 'bad' });
     else if (e.kind === 'review_cleared') out.push({ at: e.created_at, label: 'Marked as checked', detail: 'by you' });
+    else if (e.kind === 'lead_after_contact') out.push({ at: e.created_at, label: 'Found again, already emailed', detail: e.detail?.note || null });
+    else if (e.kind === 'email_freefix') out.push({ at: e.created_at, label: 'Fixed for free (code only)', detail: `${(e.detail?.changes || []).length + (e.detail?.resolved || []).length} change(s)` });
+    else if (e.kind === 'email_autofix') out.push({ at: e.created_at, label: 'Rewritten with AI', detail: 'a fact problem was left after the free fix' });
+    else if (e.kind === 'send_held') out.push({ at: e.created_at, label: 'Send held', detail: e.detail?.reason || null, tone: 'bad' });
   }
   return out;
 }

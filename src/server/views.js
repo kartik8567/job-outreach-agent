@@ -64,21 +64,31 @@ export async function companyRows(where = 'TRUE', params = []) {
   return rows.map((r) => ({ ...r, status: displayStatus(r, { followupDays: settings.followupDays }) }));
 }
 
-// What needs Kartik, most urgent first.
-// How many emails wait in the review queue (to review + needs a fix).
-async function reviewCounts() {
-  const { rows, counts } = await emailList();
+// How many emails wait in the review queue (to review + needs a fix), and every category's count (the Emails tabs).
+async function reviewCounts(list = null) {
+  const { rows, counts } = list || await emailList();
   return { queue: queueOrder(rows).length, counts };
 }
 
-export function needsYou(rows) {
+// What needs Kartik, most urgent first. Email items come from the email categories (emailRows from emailList), so a
+// company already emailed never shows up here as "to review" or "ready" again; only as a reply or a follow-up due.
+export function needsYou(rows, emailRows = []) {
   const items = [];
+  const mail = new Map();
+  for (const m of emailRows) if (m.kind === 'initial' || !mail.has(m.company_id) || ['followup', 'fix', 'review', 'ready'].includes(m.tab)) mail.set(m.company_id, m);
   for (const r of rows) {
     const st = r.status;
+    const m = mail.get(r.id);
     const base = { companyId: r.id, name: r.name, status: st, jobTitle: r.job_title };
-    if (st.key === 'replied') items.push({ ...base, priority: 0, kind: 'reply', title: `${r.name} replied`, detail: r.reply_snippet || 'Open Gmail to read the reply.', action: { label: 'Open', href: `/company/${r.id}` } });
-    else if (st.key === 'check') items.push({ ...base, priority: 1, kind: 'check', title: `Check the email to ${r.name}`, detail: st.detail, action: { label: 'Review', href: r.email_id ? `/review#${r.email_id}` : `/company/${r.id}` } });
-    else if (st.key === 'ready') items.push({ ...base, priority: 2, kind: 'review', title: `Email to ${r.name} is ready`, detail: r.subject || st.detail, action: { label: 'Review', href: r.email_id ? `/review#${r.email_id}` : `/company/${r.id}` } });
+    const review = (id) => ({ label: 'Review', href: id ? `/review#${id}` : `/company/${r.id}` });
+    if (st.key === 'replied' || m?.tab === 'replied') items.push({ ...base, priority: 0, kind: 'reply', title: `${r.name} replied`, detail: r.reply_snippet || 'Open Gmail to read the reply.', action: { label: 'Open', href: `/company/${r.id}` } });
+    else if (m?.tab === 'fix') items.push({ ...base, priority: 1, kind: 'check', title: `Fix the email to ${r.name}`, detail: m.reason || st.detail, action: review(m.id) });
+    else if (m?.tab === 'review') items.push({ ...base, priority: 1, kind: 'check', title: `Review the email to ${r.name}`, detail: r.subject || st.detail, action: review(m.id) });
+    else if (m?.tab === 'ready') items.push({ ...base, priority: 2, kind: 'review', title: `Email to ${r.name} is ready to send`, detail: r.subject || st.detail, action: { label: 'Open', href: `/company/${r.id}` } });
+    else if (m?.tab === 'followup') items.push({ ...base, priority: 3, kind: 'followup', title: `Follow-up due for ${r.name}`, detail: m.reason || st.detail, action: { label: 'Open', href: `/company/${r.id}` } });
+    else if (m) continue;
+    else if (st.key === 'check') items.push({ ...base, priority: 1, kind: 'check', title: `Check the email to ${r.name}`, detail: st.detail, action: review(r.email_id) });
+    else if (st.key === 'ready') items.push({ ...base, priority: 2, kind: 'review', title: `Email to ${r.name} is ready`, detail: r.subject || st.detail, action: review(r.email_id) });
     else if (st.key === 'followup') items.push({ ...base, priority: 3, kind: 'followup', title: `Follow-up for ${r.name}`, detail: st.detail, action: { label: 'Review', href: `/company/${r.id}` } });
     else if (st.key === 'error') items.push({ ...base, priority: 4, kind: 'error', title: `${r.name}: something went wrong`, detail: st.detail, action: { label: 'Retry', api: `/api/companies/${r.id}/retry` } });
     else if (st.key === 'needs_website') items.push({ ...base, priority: 5, kind: 'website', title: `Set ${r.name}'s website`, detail: st.detail, action: { label: 'Set website', href: `/company/${r.id}` } });
@@ -120,6 +130,7 @@ export function mountViews(app, { wrap, idParam, COLUMNS }) {
     const settings = await getSettings();
     const { gmail, mode } = await providers();
     const rows = await companyRows();
+    const list = await emailList();
     const { rows: [dj] } = await query(`SELECT status, finished_at, result, last_error FROM jobs WHERE dedupe_key=$1`, [`daily:${localDate()}`]);
     const { rows: [last] } = await query(`SELECT status, finished_at, created_at, last_error FROM jobs WHERE type='daily_run' ORDER BY id DESC LIMIT 1`);
     const { rows: [pt] } = await query(
@@ -141,8 +152,8 @@ export function mountViews(app, { wrap, idParam, COLUMNS }) {
       },
       spend: { ...money, dailyBudgetUsd: settings.dailyBudgetUsd, monthlyBudgetUsd: settings.monthlyBudgetUsd },
       send: await sendStatus(),
-      review: await reviewCounts(),
-      needs: needsYou(rows),
+      review: await reviewCounts(list),
+      needs: needsYou(rows, list.rows),
       counts,
       columns: COLUMNS.map((col) => ({ key: col.key, title: col.title, items: rows.filter((r) => col.stages.includes(r.stage)) })),
       closed: rows.filter((r) => ['skipped', 'suppressed', 'no_contact'].includes(r.stage)),

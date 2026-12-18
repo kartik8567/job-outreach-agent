@@ -11,7 +11,7 @@ import { assembleBody, writeEmail, styleExamples } from '../src/pipeline/writer.
 import { checkRules, splitSignature, wordCount, BODY_MIN_WORDS, BODY_MAX_WORDS } from '../src/pipeline/rules.js';
 import { chooseExtras, chooseAngle } from '../src/pipeline/angle.js';
 import { isOpinionClaim } from '../src/pipeline/checker.js';
-import { fixCandidates, autoFixEmail, skipFailingIcp } from '../src/pipeline/autofix.js';
+import { fixCandidates, autoFixEmail, freeFixEmail, skipFailingIcp } from '../src/pipeline/autofix.js';
 import { emailList, queueOrder } from '../src/server/emails.js';
 import { parseAdzuna, parseJooble, dedupePosts, adzunaUrl, ADZUNA_QUERIES, JOOBLE_QUERIES, JOOBLE_BASE } from '../src/sources/jobapis.js';
 import { signature, loadProfile } from '../src/lib/profile.js';
@@ -113,7 +113,7 @@ test('style examples are read from the approved emails without changing them', a
   assert.equal(afterRow.body, email.body);
 });
 
-test('old-style unsent email: Send is blocked with the rule failure, and one click rewrites it in the current style', async () => {
+test('old-style unsent email: Send is blocked with the rule failure, and the free fix repairs it in code (no model call)', async () => {
   const { id, email } = await written();
   await query('UPDATE emails SET body=$2, subject=$3 WHERE id=$1', [email.id, `${OLD_BODY('Tiffinbox')}\n${sig()}`, 'Congrats on the Series A round and your growth']);
   const block = await sendBlocker({ ...email, body: `${OLD_BODY('Tiffinbox')}\n${sig()}`, subject: 'Congrats on the Series A round and your growth', domain: 'tiffinbox.example' });
@@ -122,14 +122,16 @@ test('old-style unsent email: Send is blocked with the rule failure, and one cli
   const cands = await fixCandidates();
   assert.deepEqual(cands.map((c) => c.id), [email.id]);
   const calls = mocks.llm.calls.length;
-  const out = await autoFixEmail(email.id, { maxAttempts: 1 });
-  assert.equal(mocks.llm.calls.length - calls, 2, 'one writer call and one checker call');
-  assert.equal(out.rules.passed, true, JSON.stringify(out.rules.issues));
-  assert.ok(!/series a/i.test(out.body));
-  assert.equal((await sendBlocker({ ...out, domain: 'tiffinbox.example' })), null);
-  assert.deepEqual(await fixCandidates(), []);
-  const { rows: [ev] } = await query(`SELECT detail FROM events WHERE company_id=$1 AND kind='email_autofix'`, [id]);
-  assert.ok(ev.detail.before.length >= 3);
+  const out = await freeFixEmail(email.id);
+  assert.equal(mocks.llm.calls.length, calls, 'no model call');
+  assert.ok(!/series a|https?:/i.test(out.email.body));
+  // What code cannot do (add a short sentence) is left for him to edit, and no paid rewrite is offered for it.
+  assert.deepEqual(out.remaining.facts, []);
+  // (A subject about funding cannot be reworded in code: it is listed for him to edit, like the missing short sentence.)
+  assert.ok(out.remaining.rules.every((r) => /short sentence|words; minimum|Mentions funding/.test(r)), JSON.stringify(out.remaining));
+  await assert.rejects(autoFixEmail(email.id), /No fact problem/);
+  const { rows: [ev] } = await query(`SELECT detail FROM events WHERE company_id=$1 AND kind='email_freefix'`, [id]);
+  assert.ok(ev.detail.changes.length >= 3);
 });
 
 test('a Gmail-drafted email is rewritten in the app; the old Gmail draft is left untouched and marked out of date', async () => {
@@ -139,7 +141,7 @@ test('a Gmail-drafted email is rewritten in the app; the old Gmail draft is left
   assert.equal(drafted.status, 'drafted');
   const { rows: [draftBefore] } = await query('SELECT * FROM mock_gmail WHERE id=$1', [drafted.gmail_draft_id]);
   await query('UPDATE emails SET body=$2 WHERE id=$1', [email.id, `${OLD_BODY('Tiffinbox')}\n${sig()}`]);
-  const out = await autoFixEmail(email.id);
+  const out = (await freeFixEmail(email.id)).email;
   assert.equal(out.status, 'ready');
   assert.equal(out.gmail_draft_id, null);
   assert.equal(out.stale_gmail_draft.id, drafted.gmail_draft_id);

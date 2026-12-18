@@ -1,36 +1,34 @@
-// Emails: every email in one of six tabs, with counts. Status updates live while something is queued or sending.
+// Emails: every email in exactly one category (tab), with counts. Status updates live while something is queued or sending.
 // There is no "send all": each send is its own click (here, on the review screen or the company page).
-import { el, icon, api, header, modeChips, skeleton, emptyState, pageHeader, badge, fmtDate, fmtTime, act, toast } from './app.js?v=20261218i';
+import { el, icon, api, header, modeChips, skeleton, emptyState, pageHeader, badge, fmtDate, fmtTime, act, toast, categoryBadge, CATEGORY_ORDER, STALE_DRAFT_TEXT } from './app.js?v=20261218j';
 
 const chips = header('emails');
 const main = document.getElementById('main');
-const TABS = ['review', 'ready', 'queued', 'sent', 'fix', 'skipped'];
+const TABS = CATEGORY_ORDER;
 const EMPTY = {
   review: 'Nothing waiting for you. New emails show up here after a run.',
   ready: 'Emails you marked "Save & next" wait here until you press Send.',
   queued: 'Nothing queued. A Send pressed within 4 minutes of the last one waits here for its slot.',
-  sent: 'No email sent yet.',
+  sent: 'No email sent and waiting yet.',
+  replied: 'No replies yet.',
+  followup: 'No follow-up due. A sent email moves here after 6 days without a reply.',
   fix: 'Nothing needs fixing.',
   skipped: 'No skipped emails.',
+  bounced: 'No bounces.',
 };
 let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'review';
 let data = null;
 let timer = null;
 
 function chip(r) {
-  if (r.tab === 'sent') {
-    if (r.send_state === 'bounced') return badge('red', 'Bounced', { iconName: 'alert' });
-    return r.replied ? badge('teal', 'Replied', { iconName: 'reply' }) : badge('green', 'Sent', { iconName: 'check' });
-  }
-  if (r.tab === 'queued') return r.send_state === 'sending' ? badge('blue', 'Sending now', { iconName: 'send' }) : badge('yellow', `Queued, ${fmtTime(r.scheduled_at)}`, { iconName: 'clock' });
-  if (r.tab === 'fix') return badge(r.code === 'failed' ? 'red' : 'yellow', r.code === 'failed' ? 'Send failed' : r.code === 'rules' ? 'Old style' : 'Needs fix', { iconName: 'alert', title: r.reason || '' });
-  if (r.tab === 'skipped') return badge('secondary', 'Skipped', { iconName: 'skip', title: r.reason || '' });
-  if (r.tab === 'ready') return badge('blue', 'Ready', { iconName: 'check' });
-  return badge('purple', 'To review', { iconName: 'eye' });
+  if (r.tab === 'queued') return categoryBadge('queued', { text: r.send_state === 'sending' ? 'Sending now' : `Queued, ${fmtTime(r.scheduled_at)}` });
+  if (r.tab === 'fix' && r.code === 'failed') return categoryBadge('fix', { text: 'Send failed', title: r.reason || '' });
+  if (r.tab === 'skipped' && r.code === 'duplicate') return categoryBadge('skipped', { text: 'Already emailed', title: r.reason || '' });
+  return categoryBadge(r.tab, { title: r.reason || '' });
 }
 
 function when(r) {
-  if (r.tab === 'sent') return fmtDate(r.sent_at);
+  if (['sent', 'replied', 'followup', 'bounced'].includes(r.tab)) return fmtDate(r.sent_at);
   if (r.tab === 'queued') return r.scheduled_at ? `sends ${fmtTime(r.scheduled_at)}` : '';
   return fmtDate(r.updated_at);
 }
@@ -39,11 +37,10 @@ function row(r) {
   const link = r.tab === 'review' || r.tab === 'fix' ? `/review#${r.id}` : `/company/${r.company_id}`;
   return el('tr', {},
     el('td', {}, el('a', { href: link, class: 'fw-medium', text: r.company }), r.kind === 'followup' ? el('span', { class: 'text-secondary small', text: ' (follow-up)' }) : null,
-      r.stale_gmail_draft ? el('div', { class: 'small text-warning', text: 'Old Gmail draft is out of date' }) : null),
+      r.stale_gmail_draft ? el('div', { class: 'small text-warning fw-medium', title: r.stale_gmail_draft.subject ? `Draft subject: ${r.stale_gmail_draft.subject}` : '', text: STALE_DRAFT_TEXT }) : null),
     el('td', { class: 'text-secondary trunc', text: r.to_email || 'no contact' }),
     el('td', { class: 'trunc', title: r.subject || '', text: r.subject || '' }),
-    el('td', {}, chip(r), r.tab === 'fix' && r.reason ? el('div', { class: 'small text-secondary mt-1', text: r.reason }) : null,
-      r.tab === 'skipped' && r.reason ? el('div', { class: 'small text-secondary mt-1', text: r.reason }) : null),
+    el('td', {}, chip(r), ['fix', 'skipped', 'followup', 'bounced'].includes(r.tab) && r.reason ? el('div', { class: 'small text-secondary mt-1', text: r.reason }) : null),
     el('td', { class: 'text-secondary small text-nowrap', text: when(r) }),
     el('td', { class: 'text-end' }, r.code === 'failed'
       ? el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => retry(e.currentTarget, r) }, icon('refresh'), 'Retry')
@@ -57,14 +54,14 @@ async function retry(btn, r) {
 
 function render() {
   const s = data.send;
-  const tabs = el('ul', { class: 'nav nav-tabs card-header-tabs', role: 'tablist' }, TABS.map((k) => el('li', { class: 'nav-item' },
+  const tabs = el('ul', { class: 'nav nav-tabs card-header-tabs flex-nowrap overflow-auto', role: 'tablist' }, TABS.map((k) => el('li', { class: 'nav-item' },
     el('a', { class: `nav-link${k === tab ? ' active' : ''}`, href: `#${k}`, role: 'tab', 'aria-selected': String(k === tab),
       onclick: (e) => { e.preventDefault(); tab = k; history.replaceState(null, '', `#${k}`); load(); } },
     data.labels[k], el('span', { class: `badge ms-2 ${k === tab ? 'bg-primary text-white' : 'bg-secondary-lt'}`, text: String(data.counts[k] || 0) })))));
   const rows = data.rows;
   const table = rows.length
     ? el('div', { class: 'table-responsive' }, el('table', { class: 'table card-table table-vcenter' },
-      el('thead', {}, el('tr', {}, ['Company', 'Recipient', 'Subject', 'Status', tab === 'sent' ? 'Sent' : tab === 'queued' ? 'Send time' : 'Updated', ''].map((h) => el('th', { text: h })))),
+      el('thead', {}, el('tr', {}, ['Company', 'Recipient', 'Subject', 'Status', ['sent', 'replied', 'followup', 'bounced'].includes(tab) ? 'Sent' : tab === 'queued' ? 'Send time' : 'Updated', ''].map((h) => el('th', { text: h })))),
       el('tbody', {}, rows.map(row))))
     : emptyState({ iconName: 'inbox', title: 'Nothing here', text: EMPTY[tab] });
   main.replaceChildren(

@@ -386,3 +386,61 @@ export async function pollUntil(fn, { ms = 2000, max = 180_000 } = {}) {
   }
   return null;
 }
+
+// Email categories: one per email, the same names and colours on the Emails page, the company page and Today.
+export const CATEGORIES = {
+  review: { label: 'To review', color: 'purple', icon: 'eye' },
+  ready: { label: 'Ready to send', color: 'blue', icon: 'check' },
+  queued: { label: 'Queued', color: 'yellow', icon: 'clock' },
+  sent: { label: 'Sent', color: 'green', icon: 'send' },
+  replied: { label: 'Replied', color: 'teal', icon: 'reply' },
+  followup: { label: 'Follow-up due', color: 'azure', icon: 'reply' },
+  fix: { label: 'Needs fix', color: 'orange', icon: 'alert' },
+  skipped: { label: 'Skipped', color: 'secondary', icon: 'skip' },
+  bounced: { label: 'Bounced', color: 'red', icon: 'alert' },
+};
+export const CATEGORY_ORDER = Object.keys(CATEGORIES);
+export function categoryBadge(tab, { text = null, title = null } = {}) {
+  const c = CATEGORIES[tab] || CATEGORIES.review;
+  return badge(c.color, text || c.label, { iconName: c.icon, title: title || '' });
+}
+export const STALE_DRAFT_TEXT = 'Old Gmail draft, delete in Gmail';
+
+// The Fix buttons for an email that cannot be sent yet. fix = sendView().fix from the API:
+//  - "Fix (free)": code repairs, no model call (length, subject, links, dashes, wording, misplaced achievements ...);
+//  - "Rewrite with AI (~₹x)": only when a fact problem is left that code cannot repair, with the reason before paying;
+//  - writing issues code cannot repair are listed to edit by hand (free).
+export function fixControls(fix, { mock = false, onFree, onPaid } = {}) {
+  if (!fix) return [];
+  const out = [];
+  if (fix.free) {
+    out.push(el('button', { type: 'button', class: 'btn btn-primary', title: (fix.freeWhat || []).join('\n'), onclick: (e) => onFree(e.currentTarget) },
+      icon('sparkles'), 'Fix (free)'));
+  }
+  if (fix.paid) {
+    const price = mock ? '' : ` (~₹${Number(fix.inr || 0).toFixed(2)})`;
+    out.push(el('button', {
+      type: 'button', class: 'btn btn-outline-secondary', title: fix.paidReason || '',
+      onclick: async (e) => {
+        const btn = e.currentTarget;
+        const cost = mock ? '' : `, about ₹${Number(fix.inr || 0).toFixed(2)} ($${Number(fix.usd || 0).toFixed(4)})`;
+        const ok = await confirmDialog({
+          title: `Rewrite with AI${price}?`,
+          body: `${fix.free ? 'The free fix runs first. ' : ''}Code cannot fix this fact problem${fix.factCount > 1 ? ` (and ${fix.factCount - 1} more)` : ''}: ${fix.paidReason}. A rewrite makes one writer and one checker call${cost}. Or edit the sentence yourself for free.`,
+          confirm: `Rewrite${price}`,
+        });
+        if (ok) onPaid(btn);
+      },
+    }, icon('sparkles'), `Rewrite with AI${price}`));
+  }
+  if (!fix.free && fix.format?.length) out.push(el('span', { class: 'note', text: `Edit to fix (free): ${fix.format[0]}` }));
+  if (fix.unchecked) out.push(el('span', { class: 'note', text: 'The fact checker has not read this version: read it, then press "I checked it".' }));
+  return out;
+}
+
+// The toast after a free fix.
+export function freeFixMessage(o) {
+  if (!o.changed) return 'Nothing for code to fix';
+  const left = o.remaining?.facts?.length ? ' One fact problem is left.' : o.remaining?.rules?.length ? ` Left to edit: ${o.remaining.rules[0]}` : '';
+  return `Fixed for free (${o.changes.length + (o.resolved?.length || 0)} change${o.changes.length + (o.resolved?.length || 0) === 1 ? '' : 's'}).${left}`;
+}

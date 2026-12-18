@@ -9,6 +9,7 @@ import { providers } from '../providers/index.js';
 import { normalizeDomain, isPlatformHost } from '../lib/domain.js';
 import { linksOf } from '../lib/html.js';
 import { isSuppressed, logEvent } from '../lib/store.js';
+import { contactedCompanyFor, noteLeadAfterContact } from './contacted.js';
 import { loadSeedCompanies } from './discover.js';
 
 const NAME_NOISE = /\b(technologies|technology|tech|labs?|ai|inc|pvt|private|ltd|limited|llp|india|software|solutions|systems|services|global|group|the|co|company|corp|corporation|hq|mobility)\b/g;
@@ -60,6 +61,15 @@ export async function resolveDomain({ name, website = null, postUrl = null }) {
 
 // Stores a company whose domain is not known yet. Dedupes on the name.
 export async function upsertUnverifiedCompany({ name, source }) {
+  // Already emailed under another row (same name): kept there as history, never a second company.
+  const { rowCount: known } = await query('SELECT 1 FROM companies WHERE lower(name)=lower($1) AND domain IS NULL', [String(name).trim()]);
+  if (!known) {
+    const twin = await contactedCompanyFor({ name, domain: null });
+    if (twin) {
+      await noteLeadAfterContact(twin.id, twin.dup, { source, name });
+      return { id: twin.id, stage: twin.stage, created: false, contacted: twin.dup };
+    }
+  }
   const { rows: [row] } = await query(
     `INSERT INTO companies(name, domain, website, source, stage) VALUES ($1, NULL, NULL, $2, 'domain_unverified')
      ON CONFLICT (lower(name)) WHERE domain IS NULL DO UPDATE SET updated_at = now()

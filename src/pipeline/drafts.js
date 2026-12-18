@@ -8,6 +8,7 @@ import { providers } from '../providers/index.js';
 import { buildMime } from '../lib/mime.js';
 import { isSuppressed, setStage, logEvent } from '../lib/store.js';
 import { attachmentFor } from '../resume/service.js';
+import { findContacted, contactedReason } from './contacted.js';
 
 export class GmailNotConnectedError extends Error {}
 
@@ -33,6 +34,11 @@ export async function createGmailDraft(emailId) {
   if (e.send_state === 'queued' || e.send_state === 'sending') throw new Error('This email is queued to send from the dashboard');
   if (!e.to_email) throw new Error('No recipient');
   if (await isSuppressed(e.domain) || await isSuppressed(e.to_email)) throw new Error(`${e.domain} is on the suppression list`);
+  // No Gmail draft of a second first email to a company already emailed (it could be sent from Gmail by mistake).
+  if (e.kind === 'initial') {
+    const dup = await findContacted({ emailId: e.id, companyId: e.company_id, name: e.company_name, domain: e.domain, toEmail: e.to_email, pending: true });
+    if (dup) throw Object.assign(new Error(contactedReason(dup)), { status: 409, code: 'duplicate' });
+  }
   const status = await gmail.status();
   if (!status.connected) throw new GmailNotConnectedError('Gmail is not connected');
 

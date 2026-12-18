@@ -1,6 +1,6 @@
 // Review screen for one company: email editor with live rule checks, why this company, the tailored resume, history.
-import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce } from './app.js?v=20261218i';
-import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218i';
+import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce, fixControls, freeFixMessage, categoryBadge, STALE_DRAFT_TEXT } from './app.js?v=20261218j';
+import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218j';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -63,10 +63,18 @@ function head() {
         el('h1', { class: 'page-title', text: c.name }),
         el('div', { class: 'review-meta' },
           statusPill(S.status, { large: true }),
+          initialEmail() ? categoryOf(initialEmail()) : null,
           c.website ? el('span', { class: 'd-inline-flex align-items-center gap-1' }, icon('globe', 'icon icon-sm'), extLink(c.website, hostOf(c.website))) : el('span', { text: 'No website yet' }),
           post ? el('span', { class: 'd-inline-flex align-items-center gap-1' }, icon('briefcase', 'icon icon-sm'), post.title + (post.location ? `, ${post.location}` : '')) : null,
           el('span', { class: 'd-inline-flex align-items-center gap-1', title: 'API spend on this company' }, icon('wallet', 'icon icon-sm'), `${usd(D.cost_usd)} (${inr(D.cost_usd, D.usd_to_inr)})`))),
       qn ? el('div', { class: 'col-12 col-md-auto' }, qn) : null));
+}
+
+const fmtDay = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+// The email's one category (same names and colours as the Emails page).
+function categoryOf(email) {
+  const c = D.categories?.[email.id];
+  return c ? categoryBadge(c.tab, { title: c.reason || '' }) : null;
 }
 
 // ---------- banners: what is going on and what to do (Tabler alerts)
@@ -91,6 +99,19 @@ function steps() {
 function banners() {
   const k = S.status.key;
   const out = [];
+  // Already emailed: this company's own sent email, or the same company under another name, domain or address.
+  const c = D.contacted;
+  if (c) {
+    const mine = c.company_id === D.company.id;
+    const when = c.sent_at ? fmtDay(c.sent_at) : null;
+    const state = c.state === 'queued' ? `Queued${c.scheduled_at ? ` for ${fmtDate(c.scheduled_at)}` : ''}` : c.state === 'sending' ? 'Sending now' : (D.categories?.[c.email_id]?.label || 'Sent');
+    out.push(banner(mine ? 'good' : 'warn', mine ? 'send' : 'alert',
+      mine ? `${c.state === 'queued' ? 'Queued' : 'Emailed'}${when ? ` on ${when}` : ''} to ${c.to_email} · ${state}`
+        : `Already emailed ${c.company}${when ? ` on ${when}` : ''} (to ${c.to_email}) · ${state}`,
+      mine ? 'This company is out of every to-do list. Only the planned follow-up, in the same thread, can be sent to it.'
+        : `This looks like the same company (${c.why}). Sending to it again is blocked.`,
+      mine ? null : el('a', { class: 'btn btn-sm btn-primary', href: `/company/${c.company_id}` }, 'Open that email')));
+  }
   if (D.sendStatus?.paused) {
     out.push(banner('bad', 'alert', 'Sending is paused', `${D.sendStatus.paused.reason || 'A bounce was detected'}. Nothing is sent until you resume it in Settings.`,
       el('a', { class: 'btn btn-sm', href: '/settings#sending' }, 'Open Settings')));
@@ -112,6 +133,13 @@ function banners() {
     el('button', { type: 'button', class: 'btn btn-sm btn-primary', onclick: (e) => retry(e.currentTarget, 'Research started') }, icon('play'), 'Research now')));
   if (k === 'skipped') {
     const auto = D.company.icp?.skipped_by_icp;
+    const last = D.events.find((e) => e.kind === 'stage' && e.detail?.stage === 'skipped');
+    const by = last?.detail?.by;
+    if (!auto && by && by !== 'kartik') {
+      out.push(banner('info', 'skip', by === 'duplicate check' ? 'Skipped: this company was already emailed' : 'Skipped automatically', last.detail.reason || null,
+        el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => unskip(e.currentTarget) }, 'Undo skip')));
+      return out;
+    }
     out.push(auto
       ? banner('info', 'skip', 'Skipped automatically', `${D.company.icp.skip_reason || 'Below the ICP threshold'}. Un-skip it if you think it is worth writing to: the ICP check will not skip it again.`,
         el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => unskip(e.currentTarget) }, 'Un-skip'))
@@ -300,13 +328,18 @@ function sendControls(email) {
       el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => cancelSend(e.currentTarget, email) }, 'Cancel send')];
   }
   if (v.state === 'sending') return [el('span', { class: 'badge bg-blue-lt badge-lg' }, icon('send'), el('span', { class: 'pl', text: 'Sending now' }))];
+  // Already emailed (as another row): no Send button at all, just the reason and a link to that email.
+  if (v.code === 'duplicate') {
+    return [el('span', { class: 'note text-danger fw-medium', text: v.reason }),
+      D.contacted?.company_id && D.contacted.company_id !== D.company.id ? el('a', { class: 'btn btn-sm', href: `/company/${D.contacted.company_id}` }, 'Open that email') : null].filter(Boolean);
+  }
   const btn = el('button', { type: 'button', class: 'btn btn-primary', id: 'send-btn', onclick: (e) => sendEmail(e.currentTarget, email) }, icon('send'), email.kind === 'followup' ? 'Send follow-up' : 'Send');
   const out = [btn];
   if (!v.can) {
     disable(btn, v.reason || 'Cannot send right now');
     out.push(el('span', { class: 'note send-why', text: v.reason || 'Cannot send right now' }));
     if (v.code === 'needs_review') out.push(el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => markChecked(e.currentTarget, email) }, icon('check'), 'I checked it'));
-    if (v.code === 'rules' || (v.code === 'needs_review' && !email.checker?.edited_by_user)) out.push(fixButton(email));
+    out.push(...fixControls(v.fix, { mock: D.mode === 'mock', onFree: (b) => freeFix(b, email), onPaid: (b) => paidFix(b, email) }));
   }
   if (v.error && v.state === 'failed') out.push(el('span', { class: 'note text-danger', text: `Last try failed: ${v.error}` }));
   return out;
@@ -318,13 +351,14 @@ function actionsBar(email) {
   const gmailOn = D.gmail?.connected;
   const bar = el('div', { class: 'actions-bar' });
   if (email.stale_gmail_draft) {
-    bar.append(el('div', { class: 'alert alert-warning w-100 mb-2 py-2' }, icon('alert'), ` An older Gmail draft of this email ("${email.stale_gmail_draft.subject}") is out of date. The app left it untouched; delete it in Gmail so it is not sent by mistake.`));
+    bar.append(el('div', { class: 'alert alert-warning w-100 mb-2 py-2' }, icon('alert'), el('strong', { text: ` ${STALE_DRAFT_TEXT}. ` }), `The draft "${email.stale_gmail_draft.subject}" in Gmail is an older version. The app never edits or deletes Gmail drafts, so delete it there so it is not sent by mistake.`));
   }
   if (email.status === 'ready') {
     const queued = ['queued', 'sending'].includes(D.send?.[email.id]?.state);
     const primary = el('button', { type: 'button', class: 'btn', id: 'draft-btn', onclick: (e) => createDraft(e.currentTarget, email) },
       icon(gmailOn ? 'mail' : 'download'), gmailOn ? 'Create Gmail draft' : 'Download .eml');
     if (!email.to_email) disable(primary, 'Add a contact first');
+    if (D.send?.[email.id]?.code === 'duplicate') disable(primary, 'Already emailed this company');
     if (queued) disable(primary, 'Queued to send; cancel the send first');
     bar.append(...sendControls(email), primary,
       el('button', { type: 'button', class: 'btn', onclick: (e) => regenerate(e.currentTarget) }, icon('refresh'), 'Regenerate'),
@@ -483,7 +517,7 @@ function followupCard() {
   const f = D.emails.find((e) => e.kind === 'followup');
   if (!f) return null;
   return card({}, cardTitle('Follow-up'),
-    statusPill({ key: f.status === 'ready' ? 'followup' : 'followup_drafted', tone: f.status === 'ready' ? 'accent' : 'progress', icon: 'reply', label: f.status === 'ready' ? 'Ready' : f.status === 'drafted' ? 'Draft in Gmail' : f.status }),
+    categoryOf(f) || statusPill({ key: 'followup', tone: 'accent', icon: 'reply', label: f.status }),
     el('div', { class: 'card-body' },
       el('p', { class: 'small text-secondary', text: 'Goes in the same Gmail thread. It is never sent on its own: press Send, or send the draft from Gmail.' }),
       el('div', { class: 'reply', text: `${f.subject}\n\n${f.body}` })),
@@ -582,16 +616,14 @@ async function cancelSend(btn, email) {
   if (out) await load();
 }
 
-// An email written before the current rules: one click rewrites it in the current style (no confirm dialog).
-function fixButton(email) {
-  const est = D.fixEstimate;
-  const cost = D.mode === 'mock' ? '' : est ? ` (~₹${est.inr.toFixed(2)})` : '';
-  return el('button', { type: 'button', class: 'btn btn-sm btn-primary', title: (D.send?.[email.id]?.issues || []).join('\n'), onclick: (e) => autoFix(e.currentTarget, email) },
-    icon('sparkles'), `Fix automatically${cost}`);
+// "Fix (free)": code repairs, no model call. "Rewrite with AI": only offered for a fact problem code cannot fix.
+async function freeFix(btn, email) {
+  const out = await act(btn, 'Fixing', () => api('POST', `/api/emails/${email.id}/autofix`), { ok: (o) => freeFixMessage(o) });
+  if (out) { dirty = false; await load(); }
 }
 
-async function autoFix(btn, email) {
-  const out = await act(btn, 'Rewriting', () => api('POST', `/api/emails/${email.id}/autofix`), { ok: (o) => (o.email?.needs_review ? 'Rewritten; one thing still needs your check' : 'Rewritten in the current style') });
+async function paidFix(btn, email) {
+  const out = await act(btn, 'Rewriting', () => api('POST', `/api/emails/${email.id}/rewrite`), { ok: (o) => (o.email?.needs_review ? 'Rewritten; one thing still needs your check' : 'Rewritten') });
   if (out) { dirty = false; await load(); }
 }
 

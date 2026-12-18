@@ -8,13 +8,14 @@
 // a 4-minute gap between sends, and an automatic pause when a bounce shows up in the inbox.
 import { query, tx } from '../db/pool.js';
 import { config } from '../config.js';
-import { rulesNow, isProtected } from './autofix.js';
+import { rulesNow, isProtected, fixPlan } from './autofix.js';
 import { providers } from '../providers/index.js';
 import { getSettings, isSuppressed, setStage, logEvent } from '../lib/store.js';
 import { newMessageId } from '../lib/mime.js';
 import { attachmentFor } from '../resume/service.js';
 import { enqueue } from '../jobs/queue.js';
 import { linksIn, MAX_LINKS } from './rules.js';
+import { findContacted, contactedReason } from './contacted.js';
 
 export class SendBlockedError extends Error {
   constructor(message, code) {
@@ -99,9 +100,17 @@ export async function sendBlocker(e, { status = null, skipCap = false, db = { qu
   if (e.send_state === 'bounced') return { code: 'bounced', reason: 'This address bounced' };
   if (!['ready', 'drafted'].includes(e.status)) return { code: 'state', reason: `Cannot send from status ${e.status}` };
   if (e.kind === 'followup') {
-    const { rows: [p] } = await db.query('SELECT status FROM emails WHERE id = $1', [e.parent_id]);
-    if (!p || !['sent', 'replied'].includes(p.status)) return { code: 'parent', reason: 'Send the first email before the follow-up' };
+    // The one planned follow-up: to the same company and address as the sent first email, in its thread.
+    const { rows: [p] } = await db.query('SELECT status, company_id, to_email, kind FROM emails WHERE id = $1', [e.parent_id]);
+    if (!p || p.kind !== 'initial' || !['sent', 'replied'].includes(p.status)) return { code: 'parent', reason: 'Send the first email before the follow-up' };
     if (p.status === 'replied') return { code: 'replied', reason: 'They already replied; answer them in Gmail instead' };
+    if (Number(p.company_id) !== Number(e.company_id) || String(p.to_email || '').toLowerCase() !== String(e.to_email || '').toLowerCase()) {
+      return { code: 'duplicate', reason: `A follow-up goes only to the address of the first email (${p.to_email})` };
+    }
+  } else {
+    // Never a second first email to a company already emailed (same company, name, domain or address).
+    const dup = await findContacted({ emailId: e.id, companyId: e.company_id, toEmail: e.to_email, pending: !skipCap, db });
+    if (dup) return { code: 'duplicate', reason: contactedReason(dup), duplicate: dup };
   }
   // Written before the current rules (and not his own edit): one click rewrites it.
   if (e.kind === 'initial' && !isProtected(e)) {
@@ -130,7 +139,8 @@ export async function sendView(e, status) {
   const { gmail } = await providers();
   const gmailOn = (await gmail.status()).connected;
   if (!block && !gmailOn) return { can: false, state: e.send_state, code: 'gmail', reason: 'Connect Gmail in Settings to send from the dashboard' };
-  return { can: !block, state: e.send_state, code: block?.code || null, reason: block?.reason || null, issues: block?.issues || null, error: e.send_error || null };
+  const fix = ['rules', 'needs_review'].includes(block?.code) ? await fixPlan(e) : null;
+  return { can: !block, state: e.send_state, code: block?.code || null, reason: block?.reason || null, issues: block?.issues || null, error: e.send_error || null, fix };
 }
 
 async function markSent(e, { messageId, threadId, rfcMessageId, via }) {
@@ -199,21 +209,31 @@ export async function performSend(emailId, { by = 'worker' } = {}) {
   const { gmail } = await providers();
   const before = await loadEmail(emailId);
   const rfc = before.gmail_draft_id && before.status === 'drafted' ? (before.rfc_message_id || null) : newMessageId(String(config.fromEmail).split('@')[1]);
-  const { rows: [claimed] } = await query(
-    `UPDATE emails SET send_state = 'sending', send_started_at = now(), send_rfc_message_id = $2, updated_at = now()
-     WHERE id = $1 AND send_state = 'queued' AND send_requested_at IS NOT NULL AND status IN ('ready', 'drafted')
-     RETURNING id`,
-    [emailId, rfc]);
-  if (!claimed) return { skipped: 'not queued by Kartik, or already sent' };
-  const e = await loadEmail(emailId);
-
-  // Re-check just before sending: things may have changed since he pressed Send.
-  const block = await sendBlocker({ ...e, send_state: null }, { skipCap: true });
-  if (block) {
-    const back = block.code === 'paused' ? 'queued' : 'failed';
-    await query(`UPDATE emails SET send_state = $2, send_error = $3, send_rfc_message_id = NULL, updated_at = now() WHERE id = $1`, [emailId, back, block.reason]);
-    await logEvent(e.company_id, 'send_held', { email_id: emailId, reason: block.reason, by });
-    return { held: block.reason, state: back };
+  // Claim it and re-check it in one transaction, under the same lock as Send: two sends to one company (or the
+  // same email twice) can never both pass the check.
+  const claim = await tx(async (client) => {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['outreach:send']);
+    const { rows: [claimed] } = await client.query(
+      `UPDATE emails SET send_state = 'sending', send_started_at = now(), send_rfc_message_id = $2, updated_at = now()
+       WHERE id = $1 AND send_state = 'queued' AND send_requested_at IS NOT NULL AND status IN ('ready', 'drafted')
+       RETURNING id`,
+      [emailId, rfc]);
+    if (!claimed) return null;
+    const row = await loadEmail(emailId, client);
+    // Re-check just before sending: things may have changed since he pressed Send.
+    const block = await sendBlocker({ ...row, send_state: null }, { skipCap: true, db: client });
+    if (block) {
+      const back = block.code === 'paused' ? 'queued' : 'failed';
+      await client.query(`UPDATE emails SET send_state = $2, send_error = $3, send_rfc_message_id = NULL, updated_at = now() WHERE id = $1`, [emailId, back, block.reason]);
+      return { row, block, back };
+    }
+    return { row };
+  });
+  if (!claim) return { skipped: 'not queued by Kartik, or already sent' };
+  const e = claim.row;
+  if (claim.block) {
+    await logEvent(e.company_id, 'send_held', { email_id: emailId, reason: claim.block.reason, code: claim.block.code, by });
+    return { held: claim.block.reason, state: claim.back };
   }
 
   try {

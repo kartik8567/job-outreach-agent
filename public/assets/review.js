@@ -1,7 +1,7 @@
 // Review queue: one email at a time with its tailored resume and why the company was chosen.
 // Send (one click, then the next email), Save & next, Skip (with undo), Edit inline. Keys: S send, N next, E edit, K skip.
 // Each send is its own click; there is no bulk send.
-import { el, icon, api, header, modeChips, skeleton, emptyState, badge, act, toast, disable, fmtTime, statusPill } from './app.js?v=20261218i';
+import { el, icon, api, header, modeChips, skeleton, emptyState, badge, act, toast, disable, fmtTime, statusPill, fixControls, freeFixMessage, STALE_DRAFT_TEXT } from './app.js?v=20261218j';
 
 const chips = header('review');
 const main = document.getElementById('main');
@@ -79,17 +79,13 @@ function emailCard() {
   const blocked = !v.can && !['queued', 'sending'].includes(v.state);
   if (blocked) disable(sendBtn, v.reason || 'Cannot send right now');
   const fix = [];
-  if (blocked && (v.code === 'rules' || (v.code === 'needs_review' && !e.checker?.edited_by_user))) {
-    const est = D.fixEstimate;
-    fix.push(el('button', { type: 'button', class: 'btn btn-outline-primary', onclick: (ev) => autoFix(ev.currentTarget) }, icon('sparkles'),
-      `Fix automatically${D.mode !== 'mock' && est ? ` (~₹${est.inr.toFixed(2)})` : ''}`));
-  }
+  if (blocked) fix.push(...fixControls(v.fix, { mock: D.mode === 'mock', onFree: (b) => freeFix(b), onPaid: (b) => paidFix(b) }));
   if (blocked && v.code === 'needs_review') fix.push(el('button', { type: 'button', class: 'btn', onclick: (ev) => markChecked(ev.currentTarget) }, icon('check'), 'I checked it'));
   const flagged = [...(e.checker?.issues || []).map((i) => i.detail), ...(v.code === 'rules' ? v.issues || [] : [])];
   return el('div', { class: 'card mb-3' },
     el('div', { class: 'card-header flex-wrap gap-2' },
       el('div', {}, el('h2', { class: 'card-title mb-0', text: D.company.name }), el('div', { class: 'small text-secondary', text: `To ${e.to_email || 'no contact yet'}` })),
-      el('div', { class: 'ms-auto d-flex gap-2 align-items-center' }, statusPill(D.company.status || null), e.stale_gmail_draft ? badge('yellow', 'Old Gmail draft is out of date', { iconName: 'alert', title: 'Delete the old draft in Gmail; the app never edits Gmail drafts' }) : null)),
+      el('div', { class: 'ms-auto d-flex gap-2 align-items-center' }, statusPill(D.company.status || null), e.stale_gmail_draft ? badge('yellow', STALE_DRAFT_TEXT, { iconName: 'alert', title: 'The app never edits or deletes Gmail drafts; delete the old one in Gmail' }) : null)),
     el('div', { class: 'card-body' }, view,
       blocked ? el('div', { class: 'alert alert-warning mt-3 mb-0' }, el('div', { class: 'fw-medium', text: v.reason || 'Cannot send yet' }),
         flagged.length ? el('ul', { class: 'mb-0 mt-1 small' }, flagged.slice(0, 6).map((t) => el('li', { text: t }))) : null) : null),
@@ -209,9 +205,14 @@ async function undoSkip(c) {
   } catch (err) { toast(`Could not undo: ${err.message}`, { tone: 'bad' }); }
 }
 
-async function autoFix(btn) {
+async function freeFix(btn) {
   const e = email();
-  const out = await act(btn, 'Rewriting', () => api('POST', `/api/emails/${e.id}/autofix`), { ok: (o) => (o.email?.needs_review ? 'Rewritten; one thing still needs your check' : 'Rewritten in the current style') });
+  const out = await act(btn, 'Fixing', () => api('POST', `/api/emails/${e.id}/autofix`), { ok: (o) => freeFixMessage(o) });
+  if (out) await show(pos);
+}
+async function paidFix(btn) {
+  const e = email();
+  const out = await act(btn, 'Rewriting', () => api('POST', `/api/emails/${e.id}/rewrite`), { ok: (o) => (o.email?.needs_review ? 'Rewritten; one thing still needs your check' : 'Rewritten') });
   if (out) await show(pos);
 }
 

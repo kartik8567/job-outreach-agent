@@ -10,7 +10,9 @@ import { config } from '../config.js';
 import { checkRules, splitSignature, FUNDING_RE, openingOf, pickSubjectStyle, SUBJECT_STYLES, subjectShape, SUBJECT_TEMPLATE_TEXT, SUBJECT_SHAPE_WINDOW } from './rules.js';
 import { chooseProof, proofIssues, PROOFS } from './proof.js';
 import { fieldText } from '../resume/tailor.js';
-import { checkEmail, briefFacts } from './checker.js';
+import { checkEmail, briefFacts, groundingIssues } from './checker.js';
+import { codeFix, attributionLines } from './freefix.js';
+import { findContacted, contactedReason } from './contacted.js';
 import { WRITER_SYSTEM, EMAIL_SCHEMA, FOLLOWUP_SYSTEM, FOLLOWUP_SCHEMA, styleExamplesBlock } from './prompts.js';
 
 const SIGN_OFF = /^(thanks|thank you|best|regards|best regards|cheers|warm regards|kind regards),?\s*$/i;
@@ -30,6 +32,14 @@ export function assembleBody(modelBody, sig) {
   const main = kept.join('\n').replace(/[ \t]+$/gm, '').trim();
   const text = ps ? `${main}\n\n${ps}` : main;
   return { text, body: ps ? `${main}\n${sig}\n\n${ps}` : `${main}\n${sig}` };
+}
+
+// The word budget counts the plan line and the P.S.: with them on, the rest of the email is shorter.
+export function lengthLine(extras = {}) {
+  const parts = [extras.plan && 'the 30-day plan line', extras.ps && 'the P.S.'].filter(Boolean);
+  if (!parts.length) return 'Length: aim for 110 to 130 words (hard limits 100 and 140). Count the words before you answer.';
+  const base = parts.length === 2 ? '85 to 100' : '95 to 110';
+  return `Length: without ${parts.join(' and ')} the email aims for ${base} words, so with ${parts.length === 2 ? 'them' : 'it'} the total stays between 100 and 140. Count the words before you answer; anything over 140 is cut in code (the P.S. first, then the plan line).`;
 }
 
 const withEmployer = (it, profile) => {
@@ -133,6 +143,11 @@ export async function writeEmail(companyId, { force = false, store = true, conta
   const brief = writerBrief(ctx.brief, company);
   if (!contact) throw new Error('No public contact for this company; apply via the careers page');
   if (await isSuppressed(company.domain)) throw new Error(`${company.domain} is on the suppression list`);
+  // Never a first email to a company already emailed (under this or another row).
+  if (store) {
+    const dup = await findContacted({ companyId, name: company.name, domain: company.domain, toEmail: contact.email, pending: true });
+    if (dup) throw Object.assign(new Error(contactedReason(dup)), { code: 'duplicate' });
+  }
   const { rows: [existing] } = await query(`SELECT * FROM emails WHERE company_id=$1 AND kind='initial'`, [companyId]);
   const draftOk = replaceDraft && existing?.status === 'drafted';
   if (store && existing && existing.status !== 'ready' && !draftOk) throw new Error('This email is already in Gmail or sent. Edit it in Gmail, or delete the draft and reset the company.');
@@ -167,13 +182,15 @@ export async function writeEmail(companyId, { force = false, store = true, conta
     funded
       ? `Track: funded. There is no job post: he asks to join the engineering team as a ${role}. Do not mention funding.`
       : `Role: ${role}${jobPost ? ` (job post: "${jobPost.title}", ${jobPost.url})` : ' (no specific job post)'}`,
-    '', 'Research brief (use only these company facts, cite the source URL for each one you use):', facts,
+    '', 'Research brief. These are the ONLY facts about the company you may use (each has a source URL; cite it for each one you use). Do not add any other name, number, product or detail about them, even one you believe is true:', facts,
     '', 'Suggested hooks:', ...(brief.hooks || []).filter((h) => !h.resume_item_id || itemIds.has(h.resume_item_id)).map((h) => `- ${h.hook}`),
     '', `Main example (required): the ${PROOFS[proof.primary].label}. Build the second paragraph around it, with its real number if it has one.`,
     proof.secondary ? `Optional second example, one short clause at most: the ${PROOFS[proof.secondary].label}.` : '',
     'Do not mention any other project of his, or numbers from other projects.',
     'Resume items you may use (only these facts about the candidate):',
     ...items.map((i) => `- [${i.id}] ${i.where}: ${i.text}`),
+    '', 'Where each achievement comes from. Keep every detail with its own job or project; never move a project\'s detail (its stack, features or numbers) to a job, or a job\'s to a project. For a project write "in my <name> project", for a job "at <company>":',
+    ...attributionLines(profile),
     '', `Candidate skills (resume): ${Object.values(profile.skills).flat().join(', ')}`,
     ...(recent.length ? ['', 'Recent emails opened like this and used these subjects; do not reuse either:',
       ...recent.slice(0, 8).map((r) => `- "${r.opening.slice(0, 120)}" / subject "${r.subject}"`)] : []),
@@ -184,7 +201,7 @@ export async function writeEmail(companyId, { force = false, store = true, conta
     `P.S.: ${extras.ps ? 'yes (one line after the sign-off: a small, specific idea for them, no link)' : 'no'}.`,
     '', `Subject style for this email: ${SUBJECT_STYLES[subjectStyle]}.`,
     `Subject patterns you must not use (X = any name or noun): ${[SUBJECT_TEMPLATE_TEXT, ...shapes.map((x) => `"${x}"`)].join('; ')}.`,
-    '', 'Length: aim for 110 to 130 words including any P.S. (hard limits 100 and 140). Count the words before you answer.',
+    '', lengthLine(extras),
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
 
   let attempt = 0;
@@ -203,15 +220,20 @@ export async function writeEmail(companyId, { force = false, store = true, conta
       input: { company, brief, items, jobPost: funded ? null : jobPost, contact, role, attempt, feedback, track: company.track || 'job', greeting, recent, proof, subjectStyle, angle: angle.angle, angleBasis: angle.basis, plan: extras.plan, ps: extras.ps },
     });
     await recordUsage({ companyId, stage: 'writer', model, ...out.usage });
-    const subject = String(out.json.subject || '').trim();
-    const { text, body } = assembleBody(out.json.body, sig);
-    const rules = checkRules({ subject, body, signature: sig, track: company.track || 'job', greeting, recent, names: [company.name] });
+    // Free fixes in code first (signature, links, dashes, length, attribution, unsourced company details ...).
+    const fixed = codeFix({
+      subject: String(out.json.subject || '').trim(), body: assembleBody(out.json.body, sig).body, signature: sig, track: company.track || 'job',
+      greeting, recent, names: [company.name], brief, profile, companyName: company.name, extraText: funded ? '' : (jobPost?.title || ''),
+    });
+    const { subject, body } = fixed;
+    const text = splitSignature(body, sig);
+    const rules = fixed.rules;
     rules.issues.push(...proofIssues(text, proof, allItems));
     rules.passed = rules.issues.length === 0;
     const checker = await checkEmail({
       companyId, company, brief, subject, text, writerClaims: out.json.company_claims || [], jobPost: funded ? null : jobPost, model: settings.models.checker, rulesPassed: rules.passed, maxTokens,
     });
-    result = { subject, body, rules, checker, model: out.model || model };
+    result = { subject, body, rules, checker: fixed.changes.length ? { ...checker, free_fixes: fixed.changes } : checker, model: out.model || model };
     if (rules.passed && checker.passed) break;
     feedback = [...rules.issues, ...checker.issues].map((i) => `- ${i.detail}`).join('\n');
     if (store) await logEvent(companyId, 'email_regenerate', { attempt, issues: rules.issues.length + checker.issues.length });

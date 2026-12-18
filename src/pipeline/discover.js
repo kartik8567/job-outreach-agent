@@ -18,6 +18,7 @@ import { normalizeDomain, isPlatformHost } from '../lib/domain.js';
 import { htmlToText } from '../lib/html.js';
 import { getSettings, isSuppressed, logEvent, recordUsage, setStage, usedTools, withLock } from '../lib/store.js';
 import { resolveDomain, upsertUnverifiedCompany, repairDomains } from './domains.js';
+import { contactedCompanyFor, noteLeadAfterContact, findContacted } from './contacted.js';
 import { resolveFundedDomain, autoResolveWebsites } from './website.js';
 import { log } from '../lib/log.js';
 import { fetchBoard } from '../sources/ats.js';
@@ -44,6 +45,16 @@ export async function upsertCompany({ name, domain, website, source, careersUrl 
   const d = normalizeDomain(domain || website);
   if (!d) throw new Error(`Cannot work out a domain for ${name}`);
   if (isPlatformHost(d)) throw new Error(`${d} is a job platform, not a company domain`);
+  // A company already emailed (same name, domain or recipient domain under another row): the lead is kept on that
+  // company as history, never a new company that could be emailed a second time.
+  const { rowCount: known } = await query('SELECT 1 FROM companies WHERE domain=$1', [d]);
+  if (!known) {
+    const twin = await contactedCompanyFor({ name, domain: d });
+    if (twin) {
+      if (track === 'funded') await noteLeadAfterContact(twin.id, twin.dup, { source, name, url: funding?.url || null });
+      return { id: twin.id, stage: twin.stage, created: false, contacted: twin.dup };
+    }
+  }
   const { rows } = await query(
     `INSERT INTO companies(name, domain, website, source, careers_url, track, funding) VALUES ($1,$2,$3,$4,$5,$6,$7)
      ON CONFLICT (domain) DO UPDATE SET website = COALESCE(companies.website, EXCLUDED.website),
@@ -81,7 +92,18 @@ async function save(post, stats) {
     c = await upsertCompany({ name: post.company, domain: r.domain, website: r.website, source: post.source, careersUrl: post.careersUrl });
   }
   if (c.created) stats.newCompanies++;
-  if (await upsertJobPost(c.id, post)) stats.newPosts++;
+  if (await upsertJobPost(c.id, post)) {
+    stats.newPosts++;
+    await noteIfContacted(c, post, stats);
+  }
+}
+
+// A new job post for a company already emailed: kept as history on that company ("New job post: X, already emailed").
+async function noteIfContacted(c, post, stats) {
+  const dup = c.contacted || (['sent', 'replied', 'interview', 'rejected'].includes(c.stage) ? await findContacted({ companyId: c.id }) : null);
+  if (!dup) return;
+  await noteLeadAfterContact(c.id, dup, { source: post.source, title: post.title, url: post.url, name: post.company });
+  stats.afterContact = (stats.afterContact || 0) + 1;
 }
 
 // Role, place and seniority (matchJob), then freshness. Contract / internship type goes into the reason so the
@@ -246,7 +268,7 @@ async function saveAlertJob(post, stats) {
     c = await upsertCompany({ name: post.company, domain: r.domain, website: r.website, source: post.source });
   }
   if (c.created) stats.newCompanies++;
-  if (await upsertJobPost(c.id, post)) { stats.newPosts++; stats.alertJobs++; }
+  if (await upsertJobPost(c.id, post)) { stats.newPosts++; stats.alertJobs++; await noteIfContacted(c, post, stats); }
 }
 
 export async function fromAlerts({ gmail, llm, settings, stats, now }) {

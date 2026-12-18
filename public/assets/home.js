@@ -1,5 +1,5 @@
 // Today: run status, what needs Kartik, then the pipeline board.
-import { el, icon, api, header, modeChips, statusPill, statusDot, badge, statusColor, trackPill, toast, act, confirmDialog, formDialog, skeleton, emptyState, pageHeader, usd, inr, fmtTime, rel, withBusy, meter, revealOnce } from './app.js?v=20261218i';
+import { el, icon, api, header, modeChips, statusPill, statusDot, badge, statusColor, trackPill, toast, act, confirmDialog, formDialog, skeleton, emptyState, pageHeader, usd, inr, fmtTime, rel, withBusy, meter, revealOnce, CATEGORIES, CATEGORY_ORDER } from './app.js?v=20261218j';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -95,6 +95,15 @@ function needsList(h) {
     : null);
 }
 
+// Every email in one category, with the same counts as the Emails page tabs.
+function emailStrip(h) {
+  const counts = h.review?.counts;
+  if (!counts) return null;
+  return el('div', { class: 'card mb-3' }, el('div', { class: 'card-body py-2 d-flex flex-wrap align-items-center gap-2' },
+    el('span', { class: 'fw-medium me-1', text: 'Emails' }),
+    CATEGORY_ORDER.map((k) => el('a', { class: `badge bg-${CATEGORIES[k].color}-lt text-decoration-none`, href: `/emails#${k}`, 'data-cat': k }, `${CATEGORIES[k].label} ${counts[k] || 0}`))));
+}
+
 async function retry(btn, n) {
   const out = await act(btn, 'Starting', () => api('POST', n.action.api), { ok: (r) => (r.via === 'worker' ? `${n.name} queued for the worker` : `Working on ${n.name} now`), fail: 'Could not retry' });
   if (out) setTimeout(load, 1500);
@@ -188,6 +197,7 @@ function render(h) {
       el('div', { class: 'alert-description', text: `${h.send.paused.reason || 'A bounce was detected'}. Nothing is sent until you resume it in Settings.` }),
       el('div', { class: 'btn-list' }, el('a', { class: 'btn btn-sm', href: '/settings#sending' }, 'Open Settings'))) : null,
     statTiles(h),
+    emailStrip(h),
     el('div', { class: 'section-head' }, el('h2', { class: 'h3 d-flex align-items-center gap-2' }, 'Needs you', n ? el('span', { class: 'badge bg-primary-lt', text: `${n}` }) : null)),
     needsList(h),
     el('div', { class: 'section-head' }, el('h2', { class: 'h3', text: 'Pipeline' }), el('span', { class: 'small text-secondary', text: 'Click a company to open it' })),
