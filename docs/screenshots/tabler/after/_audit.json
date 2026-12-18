@@ -1,0 +1,295 @@
+[
+ {
+  "file": "login-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "login-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "login-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "login-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "login-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "today-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "today-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "today-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "today-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "today-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-drafted-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-drafted-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-drafted-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-drafted-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-drafted-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-replied-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-replied-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-replied-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-replied-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-replied-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-nocontact-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-nocontact-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-nocontact-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-nocontact-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-nocontact-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-long-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-long-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-long-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-long-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-long-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-found-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-found-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-website-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-website-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-oauth-error-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-oauth-error-390x844.png",
+  "issues": [
+   "overlap: button.btn.btn-ghost-secondary.btn-sm \"Sign out\" x div.page-pretitle \"Preferences\" (45x16)",
+   "overlap: button.btn.btn-ghost-secondary.btn-sm \"Sign out\" x h1.page-title \"Settings\" (45x12)"
+  ],
+  "console": []
+ },
+ {
+  "file": "activity-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "activity-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "activity-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "activity-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "activity-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "dark-today-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "dark-today-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "dark-review-long-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "dark-settings-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "dialog-add-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "dialog-add-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "dialog-run-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "dark-dialog-add-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "toast-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "toast-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "full-today-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "full-review-long-1366x768.png",
+  "issues": [],
+  "console": []
+ }
+]

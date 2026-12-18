@@ -1,5 +1,5 @@
 // Activity: what the system did and spent, day by day.
-import { el, icon, api, header, modeChips, skeleton, emptyState, usd, inr, fmtTime, meter, revealOnce } from './app.js?v=20261218b';
+import { el, icon, api, header, modeChips, skeleton, emptyState, pageHeader, usd, inr, fmtTime, meter, revealOnce } from './app.js?v=20261218c';
 
 const chips = header('activity');
 const main = document.getElementById('main');
@@ -12,24 +12,25 @@ function dayLabel(d) {
   return d === today ? `Today, ${nice}` : d === y ? `Yesterday, ${nice}` : nice;
 }
 
+const stat = (label, value) => el('div', { class: 'datagrid-item' }, el('div', { class: 'datagrid-title', text: label }), el('div', { class: 'datagrid-content h3 mb-0', text: value }));
+
 function dayCard(d, budget, rate) {
   const pct = budget > 0 ? Math.min(100, (d.usd / budget) * 100) : 0;
   const stages = Object.entries(d.byStage).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${STAGE_NAMES[k] || k} ${usd(v)}`).join(', ');
-  return el('section', { class: 'card card-body day', 'aria-label': dayLabel(d.day) },
-    el('div', { class: 'day-head' }, el('h2', { text: dayLabel(d.day) }),
-      el('span', { class: 'small muted', text: `${usd(d.usd)} (${inr(d.usd, rate)})` })),
-    meter(d.usd, budget, { title: `${pct.toFixed(0)}% of the daily budget` }),
-    el('div', { class: 'totals', style: 'margin-top:12px' },
-      el('span', {}, el('b', { text: d.companies }), ' companies worked on'),
-      el('span', {}, el('b', { text: d.calls }), ' model calls'),
-      el('span', {}, el('b', { text: d.searches }), ' web searches'),
-      el('span', {}, el('b', { text: d.fetches }), ' page fetches')),
-    stages ? el('p', { class: 'small muted', style: 'margin-top:8px', text: `Spend by stage: ${stages}` }) : null,
-    d.items.length ? el('ul', { class: 'events' }, d.items.map((e) => el('li', {},
-      el('span', { class: 'when', text: fmtTime(e.at) }),
-      el('span', {}, e.companyId ? el('a', { href: `/company/${e.companyId}`, title: e.company || '', text: e.company || `#${e.companyId}` }) : el('span', { class: 'muted', text: 'System' })),
-      el('span', { class: e.tone === 'bad' ? 'bad' : '' }, e.tone === 'bad' ? icon('alert') : null, ' ', e.label, e.detail ? el('span', { class: 'muted', text: `: ${e.detail}` }) : null))))
-      : el('p', { class: 'small muted', text: 'No events recorded.' }));
+  return el('section', { class: 'card mb-3', 'aria-label': dayLabel(d.day) },
+    el('div', { class: 'card-header' }, el('h2', { class: 'card-title', text: dayLabel(d.day) }),
+      el('div', { class: 'card-actions' }, el('span', { class: 'badge bg-secondary-lt', text: `${usd(d.usd)} (${inr(d.usd, rate)})` }))),
+    el('div', { class: 'card-body' },
+      el('div', { class: 'd-flex justify-content-between small text-secondary' }, el('span', { text: 'Daily budget used' }), el('span', { text: `${pct.toFixed(0)}%` })),
+      meter(d.usd, budget, { title: `${pct.toFixed(0)}% of the daily budget` }),
+      el('div', { class: 'datagrid mt-3' },
+        stat('Companies worked on', d.companies), stat('Model calls', d.calls), stat('Web searches', d.searches), stat('Page fetches', d.fetches)),
+      stages ? el('p', { class: 'small text-secondary mt-3 mb-0', text: `Spend by stage: ${stages}` }) : null),
+    d.items.length ? el('div', { class: 'table-responsive' }, el('table', { class: 'table card-table events' }, el('tbody', {}, d.items.map((e) => el('tr', {},
+      el('td', { class: 'when', text: fmtTime(e.at) }),
+      el('td', { class: 'who' }, e.companyId ? el('a', { href: `/company/${e.companyId}`, title: e.company || '', text: e.company || `#${e.companyId}` }) : el('span', { class: 'text-secondary', text: 'System' })),
+      el('td', { class: e.tone === 'bad' ? 'text-danger' : '' }, e.tone === 'bad' ? icon('alert') : null, ' ', e.label, e.detail ? el('span', { class: 'text-secondary', text: `: ${e.detail}` }) : null))))))
+      : el('div', { class: 'card-footer small text-secondary', text: 'No events recorded.' }));
 }
 
 async function load() {
@@ -39,10 +40,10 @@ async function load() {
     modeChips(chips, h);
     const total = a.days.reduce((s, d) => s + d.usd, 0);
     main.replaceChildren(
-      el('div', { class: 'page-head' }, el('div', {}, el('h1', { text: 'Activity' }),
-        el('p', { class: 'sub', text: `Last 14 days: ${usd(total)} (${inr(total, a.usdToInr)})${a.mock ? ', simulated in demo mode' : ''}. Daily budget ${usd(h.spend.dailyBudgetUsd)}.` }))),
+      pageHeader({ pretitle: 'Last 14 days', title: 'Activity',
+        subtitle: `${usd(total)} (${inr(total, a.usdToInr)})${a.mock ? ', simulated in demo mode' : ''}. Daily budget ${usd(h.spend.dailyBudgetUsd)}.` }),
       ...(a.days.length ? a.days.map((d) => dayCard(d, h.spend.dailyBudgetUsd, a.usdToInr))
-        : [el('div', { class: 'card' }, emptyState({ iconName: 'clock', title: 'Nothing has happened yet', text: 'Runs, drafts and spend show up here day by day. Start one from Today.', action: el('a', { class: 'btn primary', href: '/' }, 'Go to Today') }))]));
+        : [el('div', { class: 'card' }, emptyState({ iconName: 'history', title: 'Nothing has happened yet', text: 'Runs, drafts and spend show up here day by day. Start one from Today.', action: el('a', { class: 'btn btn-primary', href: '/' }, 'Go to Today') }))]));
     revealOnce(main);
   } catch (err) {
     main.replaceChildren(el('div', { class: 'card' }, emptyState({ iconName: 'alert', title: 'Could not load activity', text: err.message })));

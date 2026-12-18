@@ -3,19 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>Sign in - Job Outreach</title>
-<link rel="stylesheet" href="/assets/app.css?v=20261218b">
-<script type="module" src="/assets/login.js?v=20261218b"></script>
+<script src="/assets/theme.js?v=20261218c"></script>
+<link rel="stylesheet" href="/vendor/tabler/tabler.min.css?v=20261218c">
+<link rel="stylesheet" href="/assets/app.css?v=20261218c">
+<script type="module" src="/assets/login.js?v=20261218c"></script>
 </head>
-<body class="login-page">
-<form id="login" class="card login-card" novalidate>
-  <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 3L3 11l7 3 3 7z M21 3l-11 11"/></svg></span>Job Outreach</div>
-  <h1>Sign in</h1>
-  <p class="muted">Emails are saved as Gmail drafts. Nothing is sent without you.</p>
-  <label for="password">Password</label>
-  <input id="password" type="password" name="password" autocomplete="current-password" required autofocus aria-describedby="err">
-  <div id="err" class="field-error" role="alert"></div>
-  <button type="submit" class="primary">Sign in</button>
-</form>
+<body class="d-flex flex-column">
+<div class="page page-center">
+  <div class="container container-tight py-4">
+    <div class="login-brand mb-4"><span class="brand-mark" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14l11 -11 M21 3l-6.5 18a.55 .55 0 0 1 -1 0l-3.5 -7l-7 -3.5a.55 .55 0 0 1 0 -1l18 -6.5"/></svg></span>Job Outreach</div>
+    <form id="login" class="card card-md login-card" novalidate>
+      <div class="card-body">
+        <h1 class="h2 text-center mb-2">Sign in</h1>
+        <p class="text-secondary text-center mb-4">Emails are saved as Gmail drafts. Nothing is sent without you.</p>
+        <div class="mb-3">
+          <label class="form-label" for="password">Password</label>
+          <input id="password" class="form-control" type="password" name="password" autocomplete="current-password" required autofocus aria-describedby="err">
+          <div id="err" class="field-error" role="alert"></div>
+        </div>
+        <div class="form-footer">
+          <button type="submit" class="btn btn-primary w-100">Sign in</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
 </body>
 </html>

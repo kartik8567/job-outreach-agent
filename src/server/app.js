@@ -125,6 +125,8 @@ export function createApp() {
     res.sendFile(path.resolve(here, '../pipeline/rules.js'));
   });
   app.use('/assets', express.static(path.join(PUBLIC, 'assets'), { maxAge: 0, setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
+  // Self-hosted UI kit (Tabler CSS, MIT). Same revalidation rule as /assets; nothing is loaded from a CDN.
+  app.use('/vendor', express.static(path.join(PUBLIC, 'vendor'), { maxAge: 0, index: false, setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
 
   // ---- Gmail OAuth callback: protected by the one-time state + PKCE verifier (cookie may be on another host name)
   // Any failure goes back to Settings with a short reason code; the technical detail stays in the server log.

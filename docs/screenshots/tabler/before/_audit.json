@@ -1,0 +1,307 @@
+[
+ {
+  "file": "login-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "login-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "login-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "login-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "login-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "today-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "today-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "today-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "today-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "today-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-drafted-1920x1080.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (448x18)",
+   "overlap: span. \"I also built a lead pipeline that collec\" x span.small.muted \"resume: \"Built a lead pipeline that coll\" (484x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-drafted-1536x730-125pct.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (448x18)",
+   "overlap: span. \"I also built a lead pipeline that collec\" x span.small.muted \"resume: \"Built a lead pipeline that coll\" (484x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-drafted-1366x768.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (448x18)",
+   "overlap: span. \"I also built a lead pipeline that collec\" x span.small.muted \"resume: \"Built a lead pipeline that coll\" (484x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-drafted-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-drafted-390x844.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (267x18)",
+   "overlap: span. \"I also built a lead pipeline that collec\" x span.small.muted \"resume: \"Built a lead pipeline that coll\" (275x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-replied-1920x1080.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (448x18)",
+   "overlap: span. \"I also integrated the WhatsApp Business \" x span.small.muted \"resume: \"Integrated the WhatsApp Busines\" (434x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-replied-1536x730-125pct.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (448x18)",
+   "overlap: span. \"I also integrated the WhatsApp Business \" x span.small.muted \"resume: \"Integrated the WhatsApp Busines\" (434x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-replied-1366x768.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (448x18)",
+   "overlap: span. \"I also integrated the WhatsApp Business \" x span.small.muted \"resume: \"Integrated the WhatsApp Busines\" (434x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-replied-1024x768.png",
+  "issues": [
+   "overlap: span. \"I also integrated the WhatsApp Business \" x span.small.muted \"resume: \"Integrated the WhatsApp Busines\" (317x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-replied-390x844.png",
+  "issues": [
+   "overlap: b. \"priya@shiplane.example\" x span.muted \"(Priya Nair, Talent Lead)\" (161x19)",
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (267x18)",
+   "overlap: span. \"I also integrated the WhatsApp Business \" x span.small.muted \"resume: \"Integrated the WhatsApp Busines\" (280x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-nocontact-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-nocontact-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-nocontact-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-nocontact-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-nocontact-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-long-1920x1080.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (448x18)",
+   "overlap: span. \"I also built a lead pipeline that collec\" x span.small.muted \"resume: \"Built a lead pipeline that coll\" (484x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-long-1536x730-125pct.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (448x18)",
+   "overlap: span. \"I also built a lead pipeline that collec\" x span.small.muted \"resume: \"Built a lead pipeline that coll\" (484x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-long-1366x768.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (448x18)",
+   "overlap: span. \"I also built a lead pipeline that collec\" x span.small.muted \"resume: \"Built a lead pipeline that coll\" (484x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-long-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-long-390x844.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (267x18)",
+   "overlap: span. \"I also built a lead pipeline that collec\" x span.small.muted \"resume: \"Built a lead pipeline that coll\" (275x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "review-found-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-found-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-website-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "review-website-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-oauth-error-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "settings-oauth-error-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "activity-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "activity-1536x730-125pct.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "activity-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "activity-1024x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "activity-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "dark-today-1920x1080.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "dark-today-390x844.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "dark-review-long-1366x768.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (448x18)",
+   "overlap: span. \"I also built a lead pipeline that collec\" x span.small.muted \"resume: \"Built a lead pipeline that coll\" (484x18)"
+  ],
+  "console": []
+ },
+ {
+  "file": "dark-settings-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "full-today-1366x768.png",
+  "issues": [],
+  "console": []
+ },
+ {
+  "file": "full-review-long-1366x768.png",
+  "issues": [
+   "overlap: span. \"At 360 Digital Transformation I built a \" x span.small.muted \"resume: \"Built a RAG-based AI chatbot fo\" (448x18)",
+   "overlap: span. \"I also built a lead pipeline that collec\" x span.small.muted \"resume: \"Built a lead pipeline that coll\" (484x18)"
+  ],
+  "console": []
+ }
+]
