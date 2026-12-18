@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { query } from '../db/pool.js';
 import { config, MODEL_PRESETS, RESEARCH_MODES } from '../config.js';
 import { normalizeDomain } from './domain.js';
+import { ICP_RULE_KEYS, DEFAULT_ICP_RULES, cleanRuleList, rulesFrom } from './icp-rules.js';
 
 export const ALERT_PLATFORM_KEYS = ['linkedin', 'naukri', 'internshala', 'wellfound', 'instahyre', 'cutshort', 'indeed'];
 
@@ -62,15 +63,18 @@ export async function withLock(name, fn, { ttlSeconds = 1200, onBusy = () => nul
 }
 
 // ---- settings (DB overrides env defaults)
-export const SETTING_KEYS = ['dailyLimit', 'targetRoles', 'locations', 'models', 'scheduleTime', 'followupDays', 'tailorResume', 'dailyBudgetUsd', 'monthlyBudgetUsd', 'researchMode', 'fundedPerDay', 'alertPlatforms', 'sendCapPerDay', 'sendPaused'];
+export const SETTING_KEYS = ['dailyLimit', 'targetRoles', 'locations', 'models', 'scheduleTime', 'followupDays', 'tailorResume', 'dailyBudgetUsd', 'monthlyBudgetUsd', 'researchMode', 'fundedPerDay', 'alertPlatforms', 'sendCapPerDay', 'sendPaused', 'icpThreshold', 'icpRules', 'allowWebsiteSearch'];
 
 export async function getSettings() {
   const { rows } = await query('SELECT key, value FROM settings');
   const s = structuredClone(config.defaults);
   for (const r of rows) {
     if (r.key === 'models') s.models = { ...s.models, ...r.value };
+    else if (r.key === 'icpRules') s.icpRules = rulesFrom(r.value);
     else if (SETTING_KEYS.includes(r.key)) s[r.key] = r.value;
   }
+  // Effective value of the website-search toggle (null = by research depth).
+  s.websiteSearchOn = s.allowWebsiteSearch == null ? s.researchMode !== 'free' : !!s.allowWebsiteSearch;
   return s;
 }
 
@@ -124,6 +128,25 @@ export async function saveSettings(patch) {
     const m = String(patch.researchMode).trim().toLowerCase();
     if (!RESEARCH_MODES.includes(m)) throw new Error('Research depth must be free, lean or deep');
     clean.researchMode = m;
+  }
+  if (patch.icpThreshold != null) {
+    const n = Number(patch.icpThreshold);
+    if (!Number.isInteger(n) || n < 0 || n > 100) throw new Error('ICP threshold must be a whole number 0-100');
+    clean.icpThreshold = n;
+  }
+  if (patch.allowWebsiteSearch !== undefined) {
+    clean.allowWebsiteSearch = patch.allowWebsiteSearch === null || patch.allowWebsiteSearch === 'auto' ? null : patch.allowWebsiteSearch === true || patch.allowWebsiteSearch === 'true';
+  }
+  if (patch.icpRules !== undefined) {
+    if (patch.icpRules === null || patch.icpRules === 'default') clean.icpRules = DEFAULT_ICP_RULES;
+    else {
+      if (typeof patch.icpRules !== 'object') throw new Error('ICP rules must be lists of words');
+      const cur = (await getSettings()).icpRules;
+      clean.icpRules = {};
+      for (const k of ICP_RULE_KEYS) clean.icpRules[k] = patch.icpRules[k] !== undefined ? cleanRuleList(patch.icpRules[k]) : cur[k];
+      const bad = Object.keys(patch.icpRules).filter((k) => !ICP_RULE_KEYS.includes(k));
+      if (bad.length) throw new Error(`Unknown ICP rule list: ${bad.join(', ')}`);
+    }
   }
   if (patch.tailorResume != null) clean.tailorResume = patch.tailorResume === true || patch.tailorResume === 'true';
   for (const k of ['dailyBudgetUsd', 'monthlyBudgetUsd']) {

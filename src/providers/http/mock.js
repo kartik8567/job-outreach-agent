@@ -25,7 +25,7 @@ export function createMockHttp(extra = {}) {
       }
       const hit = find(url);
       if (!hit) return { status: 404, url, body: '', contentType: 'text/html' };
-      return { status: hit.status ?? 200, url, contentType: hit.contentType ?? 'text/html', body: typeof hit.body === 'string' ? hit.body : JSON.stringify(hit.body) };
+      return { status: hit.status ?? 200, url: hit.url ?? url, contentType: hit.contentType ?? 'text/html', body: typeof hit.body === 'string' ? hit.body : JSON.stringify(hit.body) };
     },
     async getText(url) {
       calls.push(url);

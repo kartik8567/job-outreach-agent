@@ -2,7 +2,8 @@
 // own domain, never a job board, aggregator or ATS host. Posts found through an aggregator are resolved
 // here without any paid API call: the company's own website if the source gave one, a company we already
 // know by name, the seed list, or a link to the company's site on the job post page itself. Anything
-// still unknown waits in "domain_unverified" (no research, no email) until Kartik sets the website.
+// still unknown waits in "domain_unverified" (no research, no email); website.js then tries the funding article,
+// the ATS board, obvious domains and (if allowed) one search before Kartik is asked to set it.
 import { query, pool } from '../db/pool.js';
 import { providers } from '../providers/index.js';
 import { normalizeDomain, isPlatformHost } from '../lib/domain.js';
@@ -155,34 +156,3 @@ export async function repairDomains() {
   return report;
 }
 
-
-// Track B: a startup named in a funding headline. Tries the normal resolver (known company, seed list, a link
-// in the article), then checks a few obvious domains for the name (plutas.ai, unmannd.com ...). A probed
-// domain is accepted only when its own page title / site name contains the startup's name. Never guesses emails.
-export async function resolveFundedDomain({ name, articleUrl = null }) {
-  const viaArticle = articleUrl && !/news\.google\.com/i.test(articleUrl) ? articleUrl : null;
-  const r = await resolveDomain({ name, postUrl: viaArticle });
-  if (r) return r;
-  const raw = String(name || '').trim().toLowerCase();
-  const slug = raw.replace(/[^a-z0-9]/g, '');
-  const short = nameSlug(name);
-  if (slug.length < 3) return null;
-  const candidates = /^[a-z0-9-]+\.[a-z]{2,}$/.test(raw) ? [raw] : [];
-  for (const s of [...new Set([slug, short].filter((x) => x && x.length >= 3))]) {
-    for (const tld of ['com', 'ai', 'in', 'io', 'co']) candidates.push(`${s}.${tld}`);
-  }
-  const { http } = await providers();
-  const trimmed = slug.replace(/(ai|tech|labs?)$/, '');
-  const want = trimmed.length >= 4 ? trimmed : slug;
-  for (const d of [...new Set(candidates)].slice(0, 7)) {
-    if (isPlatformHost(d)) continue;
-    try {
-      const res = await http.getPage(`https://${d}`);
-      if (res.status !== 200 || !res.body) continue;
-      if (normalizeDomain(res.url || d) !== normalizeDomain(d)) continue; // parked or redirected elsewhere
-      const title = `${(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(res.body) || [])[1] || ''} ${(/property=["']og:site_name["'][^>]*content=["']([^"']+)/i.exec(res.body) || [])[1] || ''}`;
-      if (title.toLowerCase().replace(/[^a-z0-9]/g, '').includes(want)) return { domain: normalizeDomain(d), website: `https://${normalizeDomain(d)}`, how: `site title matches the name (${d})` };
-    } catch { /* unreachable: try the next */ }
-  }
-  return null;
-}

@@ -1,5 +1,5 @@
 // Settings: Gmail, schedule and limits, targets, models and budget, resume, do-not-contact list.
-import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, pageHeader, badge, statusDot, usd, inr, fmtDate, meter, revealOnce } from './app.js?v=20261218g';
+import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, pageHeader, badge, statusDot, usd, inr, fmtDate, meter, revealOnce } from './app.js?v=20261218h';
 
 const chips = header('settings');
 const main = document.getElementById('main');
@@ -33,7 +33,7 @@ function oauthBanner() {
     e.link ? el('a', { class: 'btn btn-sm', href: e.link[1], target: '_blank', rel: 'noopener noreferrer' }, e.link[0], icon('external')) : null);
 }
 
-const SECTIONS = [['gmail', 'Gmail', 'mail'], ['sending', 'Sending', 'send'], ['schedule', 'Schedule and limits', 'calendar'], ['research', 'Research depth', 'search'], ['alerts', 'Job alerts', 'bell'], ['targets', 'Targets', 'target'], ['models', 'Models and budget', 'wallet'], ['resume', 'Resume', 'file'], ['suppression', 'Do not contact', 'ban']];
+const SECTIONS = [['gmail', 'Gmail', 'mail'], ['sending', 'Sending', 'send'], ['schedule', 'Schedule and limits', 'calendar'], ['research', 'Research depth', 'search'], ['icp', 'Company fit (ICP)', 'target'], ['alerts', 'Job alerts', 'bell'], ['targets', 'Targets', 'target'], ['models', 'Models and budget', 'wallet'], ['resume', 'Resume', 'file'], ['suppression', 'Do not contact', 'ban']];
 
 // One settings group = one Tabler card. With a form, the form wraps body and footer (display: contents) so Save sits in the card footer.
 function section(id, title, { intro, body = [], form = null, footer = [] } = {}) {
@@ -65,7 +65,7 @@ async function saveGroup(btn, patch, form, okMsg = 'Saved') {
       D.settings = out.settings;
       toast(okMsg);
     } catch (err) {
-      const guess = { 'send cap': 'sendCapPerDay', funded: 'fundedPerDay', daily: 'dailyLimit', follow: 'followupDays', schedule: 'scheduleTime', budget: patch.monthlyBudgetUsd != null ? 'monthlyBudgetUsd' : 'dailyBudgetUsd' };
+      const guess = { icp: 'icpThreshold', 'send cap': 'sendCapPerDay', funded: 'fundedPerDay', daily: 'dailyLimit', follow: 'followupDays', schedule: 'scheduleTime', budget: patch.monthlyBudgetUsd != null ? 'monthlyBudgetUsd' : 'dailyBudgetUsd' };
       const key = Object.entries(guess).find(([w]) => err.message.toLowerCase().includes(w))?.[1];
       const input = key && form.querySelector(`#${key}`);
       if (input) { input.setAttribute('aria-invalid', 'true'); form.querySelector(`#${key}-err`).textContent = err.message; input.focus(); } else toast(err.message, { tone: 'bad' });
@@ -191,6 +191,35 @@ async function refreshModes() {
 }
 
 // Job-alert emails: which portals' alert mails the agent may read (read-only) from the connected Gmail.
+// ICP + credibility score: the threshold, the website-search toggle and the keyword lists behind the score.
+function icpSection() {
+  const s = D.settings;
+  const form = el('form', { novalidate: true });
+  const threshold = el('input', { type: 'number', min: 0, max: 100, step: 1, value: s.icpThreshold, inputmode: 'numeric' });
+  const search = el('input', { class: 'form-check-input', type: 'checkbox', role: 'switch', id: 'allowWebsiteSearch', checked: s.websiteSearchOn || null });
+  const labels = D.icpRuleLabels || {};
+  const areas = Object.fromEntries(Object.keys(labels).map((k) => { const t = el('textarea', { rows: 3 }); t.value = (s.icpRules?.[k] || []).join(', '); return [k, t]; }));
+  const btn = saveBtn();
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    saveGroup(btn, { icpThreshold: Number(threshold.value), allowWebsiteSearch: search.checked, icpRules: Object.fromEntries(Object.entries(areas).map(([k, t]) => [k, t.value])) }, form, 'Company fit saved');
+  });
+  const reset = el('button', { type: 'button', class: 'btn btn-ghost-secondary', onclick: async (e) => {
+    if (!(await confirmDialog({ title: 'Reset the ICP rules?', body: 'Every keyword list goes back to the defaults. The threshold and the search switch stay as they are.', confirm: 'Reset' }))) return;
+    const out = await act(e.currentTarget, 'Resetting', () => api('PUT', '/api/settings', { icpRules: null }), { ok: 'Rules reset' });
+    if (out) { D.settings = out.settings; for (const [k, t] of Object.entries(areas)) t.value = (D.settings.icpRules?.[k] || []).join(', '); }
+  } }, 'Reset rules');
+  return section('icp', 'Company fit (ICP)', { form, footer: [reset, btn],
+    intro: 'Every company gets a 0-100 score before any research money is spent: real company (25), builds software (20), startup stage (20), hires engineers (20) and fit (15). Only companies at or above the threshold are researched and written to. Staffing agencies, IT services, training institutes, non-software and hardware businesses, big companies, rumours and scam posts are skipped with the reason shown; you can un-skip any of them.',
+    body: [
+      grid(field('Research only at or above', threshold, { id: 'icpThreshold', help: 'Score 0-100 (default 65)' })),
+      el('label', { class: 'form-check form-switch mt-3 mb-1', for: 'allowWebsiteSearch' }, search, el('span', { class: 'form-check-label fw-medium', text: 'Allow 1 search to find a website' })),
+      el('p', { class: 'small text-secondary', text: `When the funding article, job board and likely domains do not give a company's website, spend one web search (${(D.webSearchUsd).toFixed(2)}) on it, only if it passes the quick ICP pre-check. Default: on in Lean and Deep, off in Free.` }),
+      el('details', { class: 'mt-2' }, el('summary', { class: 'fw-medium', style: 'cursor:pointer', text: 'Edit the ICP rules (keyword lists)' }),
+        el('p', { class: 'small text-secondary mt-2', text: 'Comma separated, case does not matter. Matching is on whole words and phrases.' }),
+        el('div', { class: 'row g-3' }, Object.entries(areas).map(([k, t]) => el('div', { class: 'col-md-6' }, field(labels[k], t, { id: `icp-${k}` })))))] });
+}
+
 function alertsSection() {
   const on = new Set(D.settings.alertPlatforms || []);
   const form = el('form', { novalidate: true });
@@ -314,7 +343,7 @@ async function render() {
     pageHeader({ pretitle: 'Preferences', title: 'Settings' }),
     el('div', { class: 'row g-3 g-lg-4' },
       el('div', { class: 'col-lg-3' }, nav),
-      el('div', { class: 'col-lg-9 settings-cards' }, gmailSection(), sendingSection(), scheduleSection(), researchSection(), alertsSection(), targetsSection(), modelsSection(), resumeSection(), await suppressionSection())));
+      el('div', { class: 'col-lg-9 settings-cards' }, gmailSection(), sendingSection(), scheduleSection(), researchSection(), icpSection(), alertsSection(), targetsSection(), modelsSection(), resumeSection(), await suppressionSection())));
   main.setAttribute('aria-busy', 'false');
   revealOnce(main);
   if (location.hash) document.querySelector(location.hash)?.scrollIntoView();

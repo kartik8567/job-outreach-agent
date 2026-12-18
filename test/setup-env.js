@@ -12,6 +12,8 @@ process.env.RESUME_PDF_PATH = new URL('../fixtures/test-resume.pdf', import.meta
 process.env.PROFILE_PATH = new URL('../data/profile.example.json', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 process.env.FROM_EMAIL = 'kartik.example@gmail.com';
 process.env.LOG_SILENT = '1';
+// The older suites predate the ICP gate; they run with threshold 0 (hard skips still apply). ICP tests set 65.
+process.env.ICP_THRESHOLD = process.env.ICP_THRESHOLD || '0';
 process.env.PER_DOMAIN_DELAY_MS = '0';
 process.env.TZ = 'Asia/Kolkata';
 // Belt and braces: block real network access from the code under test.

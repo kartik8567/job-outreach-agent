@@ -45,7 +45,8 @@ export async function companyRows(where = 'TRUE', params = []) {
   const settings = await getSettings();
   const { rows } = await query(
     `SELECT c.id, c.name, c.domain, c.stage, c.careers_url, c.last_error, c.attempts, c.updated_at, c.created_at, c.source,
-       c.track, c.score, c.funding->>'round' AS funding_round, c.funding->>'date' AS funding_date,
+       c.track, c.score, c.icp_score, (c.icp->>'skipped_by_icp')::boolean AS skipped_by_icp, COALESCE(c.icp->>'skip_reason', c.icp->'skip'->>'reason') AS icp_skip_reason,
+       c.funding->>'publisher' AS funding_publisher, c.funding->>'round' AS funding_round, c.funding->>'date' AS funding_date,
        (SELECT title FROM job_posts j WHERE j.company_id=c.id ORDER BY created_at LIMIT 1) AS job_title,
        (SELECT location FROM job_posts j WHERE j.company_id=c.id ORDER BY created_at LIMIT 1) AS job_location,
        k.email AS contact_email, k.source_kind AS contact_kind,

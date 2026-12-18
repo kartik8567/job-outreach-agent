@@ -16,7 +16,8 @@ import { webSearchTool } from '../providers/llm/tools.js';
 import { normalizeDomain, isPlatformHost } from '../lib/domain.js';
 import { htmlToText } from '../lib/html.js';
 import { getSettings, isSuppressed, logEvent, recordUsage, setStage, usedTools, withLock } from '../lib/store.js';
-import { resolveDomain, resolveFundedDomain, upsertUnverifiedCompany, repairDomains } from './domains.js';
+import { resolveDomain, upsertUnverifiedCompany, repairDomains } from './domains.js';
+import { resolveFundedDomain, autoResolveWebsites } from './website.js';
 import { log } from '../lib/log.js';
 import { fetchBoard } from '../sources/ats.js';
 import { fetchHnPosts } from '../sources/hn.js';
@@ -320,6 +321,8 @@ export async function discover({ sources = ALL_SOURCES, mode: forcedMode = null,
     const at = now || (config.mockMode ? new Date(MOCK_NOW) : new Date());
     const stats = { mode, newCompanies: 0, newFunded: 0, newPosts: 0, skipped: 0, suppressed: 0, unverified: 0, domainUnverified: 0, stale: 0, alertJobs: 0, errors: [] };
     stats.repaired = await repairDomains();
+    // Companies left without a website by earlier runs: article link, job board, likely domains, maybe 1 search.
+    try { stats.websites = await autoResolveWebsites({ limit: 30 }); } catch (err) { stats.errors.push(`website finding: ${err.message}`); }
     if (sources.includes('ats')) await fromAts(http, settings, stats, at);
     if (sources.includes('hn')) await fromHn(http, settings, stats, at);
     if (sources.includes('remote')) await fromRemoteBoards(http, settings, stats, at);

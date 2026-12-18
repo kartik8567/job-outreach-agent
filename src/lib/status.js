@@ -27,6 +27,19 @@ export function plainError(msg) {
 
 const daysSince = (d, now = Date.now()) => (d ? Math.max(0, Math.floor((now - new Date(d).getTime()) / 86400_000)) : null);
 
+// Where a company came from, in plain words ("Found via funding news: YourStory").
+export function sourceLabel(source, publisher = null) {
+  const s = String(source || '');
+  if (s.startsWith('funding:')) return `Found via funding news: ${publisher && publisher !== s.slice(8) ? `${publisher} (${s.slice(8)})` : s.slice(8)}`;
+  if (s.startsWith('ats:')) return `Found via its ${s.slice(4)[0].toUpperCase()}${s.slice(5)} job board`;
+  if (s.startsWith('alert:')) return `Found via a ${s.slice(6)[0].toUpperCase()}${s.slice(7)} job alert`;
+  if (s === 'hn') return 'Found via Hacker News "Who is hiring"';
+  if (s === 'remotive' || s === 'remoteok' || s.startsWith('remote')) return 'Found via a remote job board';
+  if (s === 'web_search') return 'Found via a job board in web search results';
+  if (s === 'manual') return 'Added by you';
+  return s ? `Found via ${s}` : 'Source unknown';
+}
+
 /**
  * row: { stage, last_error, attempts, needs_review, email_status, sent_at, followup_status, busy,
  *        contact_kind, checker_passed, rules_passed }
@@ -40,7 +53,7 @@ export function displayStatus(row, { now = Date.now(), followupDays = 6 } = {}) 
   }
   switch (s) {
     case 'domain_unverified':
-      return { key: 'needs_website', label: 'Website needed', tone: 'warn', icon: 'globe', detail: 'Found on a job board. Set the company\'s own website so it can be researched.' };
+      return { key: 'needs_website', label: 'Website needed', tone: 'warn', icon: 'globe', detail: `${sourceLabel(row.source, row.funding_publisher)}. Its website could not be found automatically; set it so it can be researched.` };
     case 'found': return { key: 'queued', label: 'Queued', tone: 'neutral', icon: 'clock', detail: 'Waiting for the next run to research it' };
     case 'researched': return { key: 'researched', label: 'Researched', tone: 'neutral', icon: 'search', detail: 'Contact search is next' };
     case 'contact_found': return { key: 'contact', label: 'Contact found', tone: 'neutral', icon: 'user', detail: 'Email writing is next' };
@@ -66,7 +79,7 @@ export function displayStatus(row, { now = Date.now(), followupDays = 6 } = {}) 
     case 'replied': return { key: 'replied', label: 'Replied', tone: 'good', icon: 'reply', detail: 'They wrote back. Read the reply in Gmail.' };
     case 'interview': return { key: 'interview', label: 'Interview', tone: 'good', icon: 'star', detail: 'Interview in progress' };
     case 'rejected': return { key: 'rejected', label: 'Rejected', tone: 'muted', icon: 'x', detail: 'Closed' };
-    case 'skipped': return { key: 'skipped', label: 'Skipped', tone: 'muted', icon: 'skip', detail: 'You skipped this company' };
+    case 'skipped': return { key: 'skipped', label: 'Skipped', tone: 'muted', icon: 'skip', detail: row.skipped_by_icp ? `Skipped automatically: ${row.icp_skip_reason || 'below the ICP threshold'}` : 'You skipped this company' };
     case 'suppressed': return { key: 'suppressed', label: 'Do not contact', tone: 'muted', icon: 'ban', detail: 'On the suppression list' };
     default: return { key: s, label: s, tone: 'neutral', icon: 'dot', detail: '' };
   }

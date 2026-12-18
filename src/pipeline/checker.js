@@ -269,3 +269,16 @@ export function verifyClaims(rawClaims, { profile, sources, fundingUrl = null, n
   }
   return { claims, opinions };
 }
+
+// Re-runs the code part of the fact check on a stored result (no model call, nothing written). Used when an
+// email is shown, so a flag that an older version of these rules raised wrongly (an employer name read as a
+// number, say) does not linger on an email nobody re-checks.
+export function refreshStoredChecker(checker, { profile, sources, fundingUrl = null }) {
+  if (!checker?.claims?.length) return checker;
+  const raw = checker.claims.map(({ verified, why, ...c }) => ({ ...c, note: c.note ?? (c.supported ? null : why) }));
+  const { claims, opinions } = verifyClaims(raw, { profile, sources, fundingUrl });
+  const keep = (checker.issues || []).filter((i) => !/^unsupported_(company|candidate)_claim$/.test(i.rule));
+  const issues = [...keep, ...claims.filter((c) => !c.verified).map((c) => ({ rule: c.about === 'company' ? 'unsupported_company_claim' : 'unsupported_candidate_claim', detail: `"${c.claim}": ${c.why}` }))];
+  const changed = issues.length !== (checker.issues || []).length;
+  return { ...checker, claims, opinions: [...(checker.opinions || []), ...opinions], issues, passed: checker.passed || (changed && issues.length === 0), refreshed: changed || undefined };
+}

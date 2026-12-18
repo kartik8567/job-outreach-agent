@@ -15,6 +15,10 @@ import { workerStatus } from './views.js';
 import { enqueue, recentJobs } from '../jobs/queue.js';
 import { addCompanyManually } from '../pipeline/discover.js';
 import { setCompanyDomain } from '../pipeline/domains.js';
+import { screenCompany } from '../pipeline/icp.js';
+import { ICP_RULE_LABELS } from '../lib/icp-rules.js';
+import { refreshStoredChecker, briefSourceSet } from '../pipeline/checker.js';
+import { cleanUrl } from '../pipeline/research.js';
 import { writeEmail, saveEditedEmail } from '../pipeline/writer.js';
 import { createGmailDraft, exportEml, GmailNotConnectedError } from '../pipeline/drafts.js';
 import { requestSend, cancelSend, markReviewed, resumeSending, sendStatus, sendView } from '../pipeline/send.js';
@@ -22,7 +26,7 @@ import { initAuth, login, logout, requireAuth, sessionOf } from './auth.js';
 import { startAuth, finishAuth, oauthConfigured } from '../providers/gmail/google.js';
 import { log } from '../lib/log.js';
 import { mountViews, companyRows, startCompany } from './views.js';
-import { signature } from '../lib/profile.js';
+import { signature, loadProfile } from '../lib/profile.js';
 
 const safeSignature = () => { try { return signature(); } catch { return ''; } };
 
@@ -200,6 +204,11 @@ export function createApp() {
     ]);
     const { mode, gmail } = await providers();
     const { rows: people } = await query('SELECT name, role, source_url, github_login, email, email_source_url FROM company_people WHERE company_id=$1 ORDER BY id', [id]);
+    // Stored fact checks are re-verified in code for display (no model call, nothing written).
+    const srcs = brief.rows[0]?.brief ? briefSourceSet(brief.rows[0].brief) : new Set();
+    for (const p of posts.rows) if (p.url) srcs.add(cleanUrl(p.url));
+    const prof = loadProfile();
+    for (const e of emails.rows) if (e.checker) e.checker = refreshStoredChecker(e.checker, { profile: prof, sources: srcs, fundingUrl: company.funding?.url || null });
     const sendNow = await sendStatus();
     const send = {};
     for (const e of emails.rows) send[e.id] = await sendView({ ...e, domain: company.domain }, sendNow);
@@ -265,8 +274,16 @@ export function createApp() {
     res.json({ ok: true });
   }));
 
+  // Re-scores one company against the ICP rules (free code checks only; never moves its stage).
+  app.post('/api/companies/:id/icp', wrap(async (req, res) => {
+    const r = await screenCompany(idParam(req), { apply: false, useModel: false });
+    if (!r) throw Object.assign(new Error('Not found'), { status: 404 });
+    res.json({ icp: r });
+  }));
+
   app.post('/api/companies/:id/skip', wrap(async (req, res) => {
     const id = idParam(req);
+    await query(`UPDATE companies SET icp = CASE WHEN icp IS NULL THEN NULL ELSE icp - 'skipped_by_icp' - 'skip_reason' END WHERE id=$1`, [id]);
     await setStage(id, 'skipped', { by: 'kartik' });
     res.json({ ok: true });
   }));
@@ -278,8 +295,9 @@ export function createApp() {
     if (rowCount) throw Object.assign(new Error('Domain is suppressed; remove it from the suppression list first'), { status: 409 });
     const { rows: [e] } = await query(`SELECT status FROM emails WHERE company_id=$1 AND kind='initial'`, [id]);
     const { rows: [b] } = await query('SELECT 1 AS x FROM research_briefs WHERE company_id=$1', [id]);
-    const stage = e ? { ready: 'email_ready', drafted: 'drafted', sent: 'sent', replied: 'replied' }[e.status] : b ? 'researched' : 'found';
-    await query('UPDATE companies SET attempts=0, last_error=NULL WHERE id=$1', [id]);
+    const stage = e ? { ready: 'email_ready', drafted: 'drafted', sent: 'sent', replied: 'replied' }[e.status] : !c.domain ? 'domain_unverified' : b ? 'researched' : 'found';
+    // Un-skipping overrides the ICP check: Kartik decided this company is worth it.
+    await query(`UPDATE companies SET attempts=0, last_error=NULL, icp_override=true, icp = CASE WHEN icp IS NULL THEN NULL ELSE icp - 'skipped_by_icp' - 'skip_reason' END WHERE id=$1`, [id]);
     await setStage(id, stage, { by: 'kartik', action: 'unskip' });
     res.json({ ok: true, stage });
   }));
@@ -346,6 +364,7 @@ export function createApp() {
       alertPlatforms: Object.entries(ALERT_PLATFORMS).map(([key, p]) => ({ key, label: p.label, senders: p.senders })),
       send: await sendStatus(),
       alertsHelp: ALERTS_HELP,
+      icpRuleLabels: ICP_RULE_LABELS,
     });
   }));
 

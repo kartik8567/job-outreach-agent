@@ -24,7 +24,7 @@ const firstSentence = (s) => sentences(s)[0] || s;
 const TYPICAL = {
   discover_search: [12000, 1500, 3, 0], discover_structure: [2500, 900, 0, 0],
   research_notes: [38000, 1800, 3, 4], research_structure: [6000, 1400, 0, 0],
-  write_email: [5000, 900, 0, 0], alert_extract: [3000, 400, 0, 0], check_email: [4500, 700, 0, 0], write_followup: [1500, 250, 0, 0],
+  write_email: [5000, 900, 0, 0], find_website: [3000, 60, 1, 0], icp_classify: [900, 40, 0, 0], alert_extract: [3000, 400, 0, 0], check_email: [4500, 700, 0, 0], write_followup: [1500, 250, 0, 0],
 };
 // Searches and fetches never exceed what the request's tools allow (none when the tool is absent), like the real API.
 const usage = (task, tools = []) => {
@@ -40,6 +40,21 @@ export function createMockLlm() {
   const calls = [];
 
   const tasks = {
+    // One web search for a company's homepage: answers only from fixtures (mock_websites), else "none".
+    find_website({ input }) {
+      const url = (fx.mock_websites || {})[input.name];
+      return { text: url || 'none', sources: url ? [{ url, title: input.name, kind: 'search' }] : [] };
+    },
+    // What kind of company a site describes, from its own words.
+    icp_classify({ input }) {
+      const t = `${input.title || ''} ${input.headline || ''} ${input.text || ''}`.toLowerCase();
+      const kind = /staffing|recruitment agency|placement agency/.test(t) ? 'staffing'
+        : /outsourcing|it services|development agency|hire developers/.test(t) ? 'it_services'
+          : /coaching|training institute|placement guarantee/.test(t) ? 'training'
+            : /software|saas|api|platform|app\b/.test(t) ? 'software_product'
+              : /drone|battery|materials|hardware|semiconductor|reactor/.test(t) ? 'hardware' : 'unclear';
+      return { json: { kind, reason: kind === 'unclear' ? 'The text does not say what it sells' : `The site describes ${kind.replace('_', ' ')}` } };
+    },
     discover_search() {
       const jobs = fx.discover_jobs;
       return {

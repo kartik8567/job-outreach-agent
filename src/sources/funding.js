@@ -39,7 +39,7 @@ const ROUND = /\b(pre-seed|pre seed|seed|pre-series [a-f]|series [a-f]\d?|bridge
 // Not a startup raising: funds closing, market reports, weekly totals.
 const NOT_STARTUP = /\b(fund (i|ii|iii|iv|v|vi)\b|new fund|maiden fund|fund of funds|final close|first close|corpus|vc firm|funding (falls|plunges|drops|rises|dips|report)|startups? (raised|raise|bag)|this week|weekly|funding galore|top \d+|ipo|layoffs?)\b/i;
 // Rumours are not announcements: "DeepSeek reportedly raises $15B".
-const RUMOUR = /\b(reportedly|rumou?r(?:s|ed)?|in talks|said to be|is said to|sources say|could raise|may raise|might raise|likely to raise|mulls|weighs)\b/i;
+export const RUMOUR = /\b(reportedly|rumou?r(?:s|ed)?|in talks|said to be|is said to|sources say|could raise|may raise|might raise|likely to raise|mulls|weighs)\b/i;
 const DESCRIPTOR = /\b(startup|start-up|maker|platform|provider|company|firm|brand|player|app|marketplace|unicorn|venture|exec(?:utive)?|founder|manufacturer|operator|developer)s?\b/gi;
 // "Funding Wrap: A, B, C raise ...", "Startup News: X raises ..., Y gets ...".
 const ROUNDUP_LABEL = /\b(funding|wrap|round-?up|digest|deals?|news|brief|daily|startups?)\b/i;

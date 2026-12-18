@@ -17,7 +17,7 @@ COPY --chown=node:node migrations ./migrations
 COPY --chown=node:node data/seed-companies.json ./data/seed-companies.json
 COPY --chown=node:node fixtures ./fixtures
 COPY --chown=node:node public ./public
-COPY --chown=node:node scripts/seed-demo.js scripts/samples.js scripts/rewrite.js ./scripts/
+COPY --chown=node:node scripts/seed-demo.js scripts/samples.js scripts/rewrite.js scripts/icp.js ./scripts/
 COPY --chown=node:node data/profile.example.json ./data/profile.example.json
 USER node
 EXPOSE 8209

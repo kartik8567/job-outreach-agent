@@ -11,6 +11,7 @@ import { writeEmail } from './writer.js';
 import { autoDraftReady } from './drafts.js';
 import { buildTailoredResume } from '../resume/service.js';
 import { syncGmail, prepareFollowups } from './tracker.js';
+import { icpGate, screenCompany } from './icp.js';
 
 const MAX_ATTEMPTS = 3;
 
@@ -32,7 +33,11 @@ async function advance(companyId) {
     const { rows: [c] } = await query('SELECT id, stage FROM companies WHERE id=$1', [companyId]);
     if (!c) return null;
     try {
-      if (c.stage === 'found') await researchCompany(c.id);
+      if (c.stage === 'found') {
+        // ICP + credibility gate: only companies at or above the threshold (or un-skipped by Kartik) are researched.
+        if (!(await icpGate(c.id))) return 'skipped';
+        await researchCompany(c.id);
+      }
       else if (c.stage === 'researched') await findContact(c.id);
       else if (c.stage === 'contact_found') {
         await writeEmail(c.id, { force: true });
@@ -72,6 +77,7 @@ export async function deepResearch(companyId) {
 // few candidates leaves its places to the other. One company is one lead, so a company is never picked twice.
 export async function selectCompanies(limit, { funded = 0 } = {}) {
   await scoreCandidates();
+  const { icpThreshold } = await getSettings();
   const pick = async (track, n, exclude = []) => {
     if (n <= 0) return [];
     const { rows } = await query(
@@ -79,10 +85,11 @@ export async function selectCompanies(limit, { funded = 0 } = {}) {
        WHERE c.stage IN ('found','researched','contact_found') AND c.attempts < $2
          AND ($3::text IS NULL OR c.track = $3) AND NOT (c.id = ANY($4::bigint[]))
          AND NOT EXISTS (SELECT 1 FROM suppression s WHERE s.domain = c.domain)
+         AND (c.stage <> 'found' OR c.icp_override OR c.icp_score IS NULL OR c.icp_score >= $5)
        ORDER BY CASE c.stage WHEN 'contact_found' THEN 0 WHEN 'researched' THEN 1 ELSE 2 END,
          c.score DESC, c.created_at DESC
        LIMIT $1`,
-      [n, MAX_ATTEMPTS, track, exclude],
+      [n, MAX_ATTEMPTS, track, exclude, icpThreshold],
     );
     return rows.map((r) => r.id);
   };
@@ -92,11 +99,27 @@ export async function selectCompanies(limit, { funded = 0 } = {}) {
   return [...j, ...f, ...rest];
 }
 
+// Scores companies that were found but never ICP-checked (free homepage fetch; a tiny Haiku call only when
+// the site is ambiguous, capped per day). Failing ones are skipped with the reason before any research money is spent.
+export async function screenNew(limit) {
+  const { rows } = await query(`SELECT id FROM companies WHERE stage='found' AND icp_checked_at IS NULL AND NOT icp_override ORDER BY created_at DESC LIMIT $1`, [limit]);
+  const out = { checked: 0, skipped: 0 };
+  for (const r of rows) {
+    try {
+      const x = await screenCompany(r.id);
+      out.checked++;
+      if (x?.action === 'skipped') out.skipped++;
+    } catch (err) { log.warn('icp check failed', { companyId: r.id, error: err.message }); }
+  }
+  return out;
+}
+
 export async function runPipeline({ limit, withDiscover = true, withSync = true } = {}) {
   const settings = await getSettings();
   const n = Number.isInteger(limit) ? limit : settings.dailyLimit;
   const report = { limit: n };
   if (withDiscover) report.discover = await discover();
+  report.icp = await screenNew(n * 3);
   const ids = await selectCompanies(n, { funded: Math.min(settings.fundedPerDay ?? 0, n) });
   report.processed = [];
   for (const id of ids) report.processed.push({ id, stage: await processCompany(id) });

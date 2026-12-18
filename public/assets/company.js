@@ -1,6 +1,6 @@
 // Review screen for one company: email editor with live rule checks, why this company, the tailored resume, history.
-import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce } from './app.js?v=20261218g';
-import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218g';
+import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce } from './app.js?v=20261218h';
+import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218h';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -110,12 +110,19 @@ function banners() {
   }
   if (k === 'queued') out.push(banner('info', 'clock', 'Waiting to be researched', 'It will be picked up in the next daily run, or start it now.',
     el('button', { type: 'button', class: 'btn btn-sm btn-primary', onclick: (e) => retry(e.currentTarget, 'Research started') }, icon('play'), 'Research now')));
-  if (k === 'skipped') out.push(banner('info', 'skip', 'You skipped this company', null, el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => unskip(e.currentTarget) }, 'Undo skip')));
+  if (k === 'skipped') {
+    const auto = D.company.icp?.skipped_by_icp;
+    out.push(auto
+      ? banner('info', 'skip', 'Skipped automatically', `${D.company.icp.skip_reason || 'Below the ICP threshold'}. Un-skip it if you think it is worth writing to: the ICP check will not skip it again.`,
+        el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => unskip(e.currentTarget) }, 'Un-skip'))
+      : banner('info', 'skip', 'You skipped this company', null, el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => unskip(e.currentTarget) }, 'Undo skip')));
+  }
   if (k === 'suppressed') out.push(banner('info', 'ban', 'On the do-not-contact list', 'Nothing will ever be drafted to this domain. Remove it in Settings if that was a mistake.'));
   return out;
 }
 
 function websiteForm() {
+  const tried = D.company.icp?.website?.tried || [];
   const input = el('input', { class: 'form-control', type: 'url', name: 'website', placeholder: 'https://company.com', required: true, 'aria-describedby': 'web-err', 'aria-label': 'Company website' });
   const err = el('div', { class: 'field-error', id: 'web-err', 'aria-live': 'polite' });
   const form = el('form', { class: 'input-group', novalidate: true }, input, el('button', { type: 'submit', class: 'btn btn-primary' }, 'Save and research'));
@@ -136,8 +143,34 @@ function websiteForm() {
   });
   return el('div', { class: 'alert alert-warning', role: 'status' }, icon('globe', 'icon alert-icon'),
     el('h4', { class: 'alert-heading', text: 'Set the company\'s own website' }),
-    el('div', { class: 'alert-description', text: 'This company came from a job board, so its real website is not known yet. Nothing is researched until you set it.' }),
+    el('div', { class: 'alert-description', text: `${S.status.detail} Nothing is researched until it has a website.` }),
+    tried.length ? el('div', { class: 'small text-secondary mt-1', text: `Already checked: ${tried.join('; ')}.` }) : null,
     form, err);
+}
+
+// ---------- ICP + credibility score: the five parts and their reasons
+function icpCard() {
+  const icp = D.company.icp;
+  const recheck = el('button', { type: 'button', class: 'btn btn-sm btn-ghost-secondary', onclick: async (e) => {
+    const out = await act(e.currentTarget, 'Checking', () => api('POST', `/api/companies/${companyId}/icp`), { ok: 'Score updated', fail: 'Could not check' });
+    if (out) await load();
+  } }, icon('refresh'), 'Re-check');
+  if (!icp?.parts) {
+    return card({ 'aria-labelledby': 'icp-h' }, cardTitle('Company fit (ICP)', 'icp-h'), D.company.domain ? recheck : null,
+      el('div', { class: 'card-body' }, el('p', { class: 'text-secondary mb-0', text: D.company.domain ? 'Not scored yet. It is scored before research starts.' : 'Scored once its website is known.' })));
+  }
+  const pass = icp.pass;
+  const bar = (p) => { const b = el('div', { class: 'progress-bar' }); b.style.setProperty('--p', (p.points / p.max).toFixed(4)); return el('div', { class: 'progress progress-sm meter', role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': p.max, 'aria-valuenow': p.points, 'aria-label': p.label }, b); };
+  return card({ 'aria-labelledby': 'icp-h' }, cardTitle('Company fit (ICP)', 'icp-h'),
+    [badge(pass ? 'green' : 'yellow', `${icp.total}/100`, { iconName: pass ? 'check' : 'alert', title: `Researched only at ${icp.threshold} or above` }), recheck],
+    el('div', { class: 'card-body' },
+      el('p', { class: 'small text-secondary', text: pass ? `Passes: ${icp.total} is at or above the threshold of ${icp.threshold}.` : icp.skip ? `Fails: ${icp.skip.reason}.` : `Fails: ${icp.total} is below the threshold of ${icp.threshold}.` }),
+      D.company.icp_override ? el('p', { class: 'small', text: 'You un-skipped this company, so the ICP check lets it through.' }) : null,
+      el('dl', { class: 'icp-parts mb-0' }, icp.parts.map((p) => [
+        el('dt', { class: 'd-flex align-items-center gap-2 small' }, el('span', { class: 'fw-medium', text: p.label }), el('span', { class: 'text-secondary ms-auto', text: `${p.points}/${p.max}` })),
+        el('dd', { class: 'mb-2' }, bar(p), p.reasons.length ? el('div', { class: 'small text-secondary mt-1', text: p.reasons.join('; ') }) : null)])),
+      icp.model ? el('p', { class: 'small text-secondary mt-2 mb-0', text: `Model check (Haiku): ${icp.model.kind.replace('_', ' ')}, ${icp.model.reason}` }) : null,
+      el('p', { class: 'small text-secondary mt-2 mb-0', text: `Checked ${rel(icp.checked_at)}. Threshold and rules: Settings, Company fit.` })));
 }
 
 // ---------- email editor
@@ -635,6 +668,7 @@ async function render() {
     editor = null;
     kids.push(el('div', { class: 'card' }, emptyState({ iconName: 'search', title: 'Not researched yet', text: 'Research, the contact and the email appear here as each step finishes.' })));
   }
+  kids.push(spaced(icpCard()));
   kids.push(spaced(twoCols(await timelineCard(), outcomeCard())));
   main.replaceChildren(...kids.filter(Boolean));
   editor?.fit();

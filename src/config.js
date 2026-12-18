@@ -1,4 +1,6 @@
 // Central configuration. Everything comes from environment variables; nothing is read from disk here.
+import { DEFAULT_ICP_RULES } from './lib/icp-rules.js';
+
 const env = process.env;
 
 const int = (v, d) => {
@@ -75,6 +77,12 @@ export const config = {
     sendCapPerDay: null,
     // Set when a bounce or delivery failure is seen; sending stays paused until he resumes it in Settings.
     sendPaused: null,
+    // ICP + credibility score (0-100): a company is researched and written to only at or above this score.
+    icpThreshold: int(env.ICP_THRESHOLD, 65),
+    // Keyword lists behind the score and the auto-skip reasons (editable in Settings).
+    icpRules: DEFAULT_ICP_RULES,
+    // "Allow 1 search to find a website". null = by research depth: on in lean and deep, off in free.
+    allowWebsiteSearch: null,
   },
   send: {
     // At least this long between two sends; a Send pressed sooner is queued for the next slot.
@@ -100,6 +108,10 @@ export const config = {
     // Haiku 5.5 pricing steps up above 100k prompt tokens; we stay well below.
     maxPromptChars: int(env.MAX_PROMPT_CHARS, 120_000),
     perDomainDelayMs: int(env.PER_DOMAIN_DELAY_MS, 2000),
+    // ICP check: at most this many small Haiku calls a day, only for companies whose site text is ambiguous.
+    icpLlmPerDay: int(env.ICP_LLM_PER_DAY, 10),
+    // Website finding: at most 1 search per company, and at most this many a day.
+    websiteSearchesPerDay: int(env.WEBSITE_SEARCHES_PER_DAY, 5),
   },
   userAgent: 'Mozilla/5.0 (compatible; JobResearchBot/1.0; personal job research)',
 };

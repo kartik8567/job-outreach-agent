@@ -98,12 +98,16 @@ export function subjectStyleOf(subject) {
   if (words.length <= 5 && s === s.toLowerCase()) return 'short';
   return 'statement';
 }
-// The style least used in the last 6 subjects; the pairing style only occasionally.
+// The style least used in the last 6 subjects, never one of the last two styles. "Short lowercase" and the
+// pairing style start with a handicap so they stay occasional (3 of 5 short lines read like a template).
+const STYLE_ORDER = ['question', 'statement', 'short', 'pairing'];
 export function pickSubjectStyle(recentSubjects = []) {
-  const used = { question: 0, statement: 0, short: 0, pairing: 1 };
-  recentSubjects.slice(0, 6).forEach((x) => { used[subjectStyleOf(x)] += 1; });
-  const last = recentSubjects[0] ? subjectStyleOf(recentSubjects[0]) : null;
-  return Object.keys(used).filter((k) => k !== last).sort((a, b) => used[a] - used[b])[0];
+  const recent = recentSubjects.map(subjectStyleOf);
+  const used = { question: 0, statement: 0, short: 0.5, pairing: 1 };
+  recent.slice(0, 6).forEach((st) => { used[st] += 1; });
+  const blocked = new Set(recent.slice(0, 2));
+  const pool = STYLE_ORDER.filter((k) => !blocked.has(k));
+  return pool.sort((x, y) => used[x] - used[y] || STYLE_ORDER.indexOf(x) - STYLE_ORDER.indexOf(y))[0];
 }
 
 export function repeatIssues({ subject, text }, recent = [], names = []) {
@@ -128,6 +132,15 @@ export function repeatIssues({ subject, text }, recent = [], names = []) {
   if (shape && shapeCounts(shape) && !issues.some((i) => i.detail.startsWith('Subject'))) {
     const same = recent.slice(0, SUBJECT_SHAPE_WINDOW).find((r) => r.subject && subjectShape(r.subject) === shape);
     if (same) issues.push({ rule: 'repeat', detail: `Subject has the same pattern as a recent one ("${same.subject}"). Use a different kind of subject.` });
+  }
+  if (subject && !issues.some((i) => i.detail.startsWith('Subject'))) {
+    const st = subjectStyleOf(subject);
+    const prev = recent.slice(0, 5).map((r) => r.subject).filter(Boolean).map(subjectStyleOf);
+    if (st === 'short' && prev.filter((x) => x === 'short').length >= 2) {
+      issues.push({ rule: 'repeat', detail: 'Subject is another short lowercase line, and 2 of the last 5 already were. Write a specific question or a plain statement instead.' });
+    } else if (prev.length >= 2 && prev[0] === st && prev[1] === st) {
+      issues.push({ rule: 'repeat', detail: `Subject is the same kind (${st}) as the last two. Use a different kind of subject.` });
+    }
   }
   return issues;
 }
