@@ -1,6 +1,6 @@
 // Review screen for one company: email editor with live rule checks, why this company, the tailored resume, history.
-import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce } from './app.js?v=20261218d';
-import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218d';
+import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce } from './app.js?v=20261218e';
+import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218e';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -155,6 +155,7 @@ const RULE_ROWS = [
   ['links', () => 'At most one link (GitHub)'],
   ['greeting', () => 'Greets them by name or as their team'],
   ['repeat', () => 'Opening and subject unlike recent emails'],
+  ['voice', () => 'Written as Kartik ("my resume")'],
 ];
 
 function emailCard(email) {

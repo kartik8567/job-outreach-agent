@@ -97,3 +97,9 @@ test('no founder known: the company inbox and "Hi <Company> team,"', async () =>
   const e = await writeEmail(id);
   assert.match(e.body, /^Hi Tiffinbox Labs team,\n/);
 });
+
+test('a name never runs on into the bio line below it', () => {
+  const text = 'Founding & Leadership\n Founder & CEO\n Anupam Shrey\n Architected one of India\'s largest rural networks';
+  assert.deepEqual(foundersInText(text, { companyName: 'Plutas.ai' }), [{ name: 'Anupam Shrey', role: 'Founder & CEO' }]);
+  assert.deepEqual(foundersInText('Founder & CEO Anupam Shrey Architected one of the largest networks'), [{ name: 'Anupam Shrey', role: 'Founder & CEO' }]);
+});

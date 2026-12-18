@@ -115,3 +115,16 @@ test('resume order follows the startup\'s field; only order changes and the trut
   assert.match(d.why, /Docker, CI and backend work/);
   for (const t of [a, f, d]) assert.deepEqual(validateTailored(base, t.resume), { ok: true, errors: [] });
 });
+
+test('the email is in his voice: "your resume is attached" fails, "my resume is attached" passes', () => {
+  assert.ok(has(rules('Your launch', `Hi team,\n\nYour resume is attached. ${filler(100)}.\n\nThanks,`), 'voice'));
+  assert.ok(!has(rules('Your launch', `Hi team,\n\nMy resume is attached. ${filler(100)}.\n\nThanks,`), 'voice'));
+});
+
+test('"react" as a verb is not the React library; React, Express, Spark and Spring still count when capitalised', async () => {
+  const { techIn } = await import('../src/pipeline/rules.js');
+  assert.deepEqual(techIn('drones that detect and react in real time'), []);
+  assert.deepEqual(techIn('a way to express interest'), []);
+  assert.deepEqual(techIn('Built with React and Express').sort(), ['express', 'react']);
+  assert.ok(techIn('Apache Spark jobs').includes('spark'));
+});

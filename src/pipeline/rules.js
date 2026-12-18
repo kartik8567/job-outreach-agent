@@ -125,6 +125,9 @@ export function checkRules({ subject, body, signature, kind = 'initial', track =
   const fund = FUNDING_RE.exec(`${String(subject || '').replace(/^re:\s*/i, '')}\n${text}`);
   if (fund) issues.push({ rule: 'funding', detail: `Mentions funding or money ("${fund[0].trim()}"). Talk about what they build, not their round.` });
 
+  const voice = /\byour (resume|cv)\b/i.exec(text);
+  if (voice) issues.push({ rule: 'voice', detail: `Says "${voice[0]}"; it is his own ("My resume is attached")` });
+
   // Sentences that start with "I" (greeting and sign-off excluded).
   const own = sentences(text.split('\n').filter((l) => !/^\s*(hi|hello|hey|dear)\b.*,\s*$/i.test(l) && !/^\s*(thanks|thank you|best|regards|cheers)\b/i.test(l)).join('\n'))
     .filter((x) => /^I(?:\b|'|’)/.test(x)).length;
@@ -170,15 +173,15 @@ export function numbersIn(text) {
   return [...String(text || '').matchAll(/(?<![A-Za-z0-9])\d[\d,]*(?:\.\d+)?(?![A-Za-z0-9])/g)].map((m) => m[0].replace(/,/g, '').replace(/\.0+$/, ''));
 }
 
-// Technologies a sentence may name. Case-sensitive entries avoid matching everyday words ("go", "rust").
-const TECH_CI = ['node.js', 'nodejs', 'express', 'fastapi', 'flask', 'django', 'spring', 'spring boot', 'rails', 'laravel', 'php',
+// Technologies a sentence may name. Case-sensitive entries avoid matching everyday words ("go", "rust", "react in real time").
+const TECH_CI = ['node.js', 'nodejs', 'fastapi', 'flask', 'django', 'spring boot', 'rails', 'laravel', 'php',
   'typescript', 'javascript', 'python', 'java', 'kotlin', 'scala', 'golang', 'c\\+\\+', 'c#', '\\.net', 'elixir', 'haskell',
-  'react', 'next.js', 'nextjs', 'vue', 'angular', 'svelte', 'tailwind', 'postgresql', 'postgres', 'mysql', 'mongodb', 'redis',
-  'cassandra', 'dynamodb', 'elasticsearch', 'kafka', 'rabbitmq', 'spark', 'hadoop', 'airflow', 'snowflake', 'bigquery', 'clickhouse',
+  'next.js', 'nextjs', 'vue', 'angular', 'svelte', 'tailwind', 'postgresql', 'postgres', 'mysql', 'mongodb', 'redis',
+  'cassandra', 'dynamodb', 'elasticsearch', 'kafka', 'rabbitmq', 'hadoop', 'airflow', 'snowflake', 'bigquery', 'clickhouse',
   'kubernetes', 'k8s', 'docker', 'terraform', 'aws', 'gcp', 'google cloud', 'azure', 'lambda', 'graphql', 'grpc', 'pgvector',
   'tensorflow', 'pytorch', 'scikit-learn', 'opencv', 'yolov5', 'langchain', 'llamaindex', 'openai', 'claude', 'rag', 'nginx',
   'github actions', 'jenkins', 'microservices', 'webhooks', 'whatsapp', 'razorpay', 'stripe', 'flutter', 'react native', 'swiftui'];
-const TECH_CS = ['Go', 'Rust', 'Ruby', 'Swift', 'Dart'];
+const TECH_CS = ['Go', 'Rust', 'Ruby', 'Swift', 'Dart', 'React', 'Express', 'Spark', 'Spring'];
 
 export function techIn(text) {
   const found = new Set();

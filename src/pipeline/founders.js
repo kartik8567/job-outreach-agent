@@ -22,6 +22,9 @@ const NOT_NAME = new Set(['Our', 'The', 'Meet', 'About', 'Team', 'Contact', 'Joi
   'India', 'Bengaluru', 'Bangalore', 'Delhi', 'Mumbai', 'Gurugram', 'Noida', 'Pune', 'Hyderabad', 'Chennai', 'Series', 'Seed', 'Funding', 'News']);
 const NOT_NAME_WORD = /^(Inc|Labs?|Technologies|Tech|Private|Limited|Ltd|Pvt|AI|Solutions|Systems|Software|Group|Ventures|Capital|Partners|Fund|Studio|Cloud|Platform|Team|Officer|Executive|Technology|Co|Founder|CEO|CTO)$/;
 
+// Capitalised words that follow a name at the start of a bio line ("Anupam Shrey Architected ...").
+const TRAILING_WORD = /^(Architected|Built|Builds|Leads|Led|Founded|Joined|Previously|Formerly|Former|Holds|Has|Is|Was|Brings|Spent|Scaled|Started|Runs|Ran|Heads|Headed|Worked|Works|Oversees|Drives|Comes|Earlier|Also|An|A|The)$/;
+
 export function plausibleName(name, companyName = '') {
   const words = String(name || '').trim().split(/[ -]+/);
   if (words.length < 2 || words.length > 3) return false;
@@ -47,10 +50,13 @@ export const isLeaderRole = (role) => /founder|\bceo\b|\bcto\b|chief (executive|
  * Names with a founder / CEO / CTO role found in text. Returns [{ name, role }], de-duplicated by name.
  */
 export function foundersInText(text, { companyName = '' } = {}) {
-  const t = String(text || '').replace(/\s+/g, ' ');
+  // Line breaks are kept: a name never runs on into the next line ("Anupam Shrey\nArchitected one of ...").
+  const t = String(text || '').replace(/[^\S\n]+/g, ' ');
   const out = new Map();
   const add = (name, role) => {
-    const n = String(name || '').trim();
+    let n = String(name || '').trim();
+    const words = n.split(' ');
+    if (words.length > 2 && TRAILING_WORD.test(words.at(-1))) n = words.slice(0, -1).join(' ');
     if (!plausibleName(n, companyName)) return;
     const key = n.toLowerCase();
     const prev = out.get(key);
