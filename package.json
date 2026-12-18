@@ -20,6 +20,8 @@
     "sync-gmail": "node --env-file-if-exists=.env src/cli.js sync-gmail",
     "repair-domains": "node --env-file-if-exists=.env src/cli.js repair-domains",
     "retry-contact": "node --env-file-if-exists=.env src/cli.js retry-contact",
+    "clean-funded": "node --env-file-if-exists=.env src/cli.js clean-funded",
+    "recheck": "node --env-file-if-exists=.env src/cli.js recheck",
     "test": "node --test --test-concurrency=1 --import ./test/setup-env.js \"test/**/*.test.js\"",
     "build-fixtures": "node scripts/build-fixtures.js"
   },

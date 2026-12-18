@@ -137,6 +137,32 @@ export async function saveEditedEmail(emailId, { subject, body }) {
   return out;
 }
 
+// Runs the rules and the fact checker again on an unsent email as it is now (no rewrite, the body is never changed)
+// and updates the stored result and the review flag. One checker call, recorded in api_usage like any other.
+export async function recheckEmail(emailId, { maxTokens } = {}) {
+  const { rows: [e] } = await query('SELECT * FROM emails WHERE id=$1', [emailId]);
+  if (!e) throw new Error(`Email ${emailId} not found`);
+  if (e.kind !== 'initial' || e.status !== 'ready') throw new Error(`Email ${emailId} is not an unsent first email`);
+  const settings = await getSettings();
+  const { company, brief, jobPost } = await loadContext(e.company_id);
+  const sig = signature(loadProfile());
+  const { text } = assembleBody(e.body.endsWith(`\n${sig}`) ? e.body.slice(0, -sig.length - 1) : e.body, sig);
+  const funded = company.track === 'funded';
+  const rules = checkRules({ subject: e.subject, body: e.body, signature: sig, kind: e.kind, track: company.track || 'job' });
+  const checker = await checkEmail({
+    companyId: e.company_id, company, brief, subject: e.subject, text, jobPost: funded ? null : jobPost,
+    model: settings.models.checker, rulesPassed: rules.passed, maxTokens,
+  });
+  const needsReview = !(rules.passed && checker.passed);
+  const checkerOut = { ...checker, attempts: e.checker?.attempts ?? null, rechecked: true };
+  const { rows: [out] } = await query(
+    `UPDATE emails SET rules=$2, checker=$3, needs_review=$4, updated_at=now() WHERE id=$1 AND status='ready' RETURNING *`,
+    [emailId, rules, checkerOut, needsReview],
+  );
+  await logEvent(e.company_id, 'email_rechecked', { email_id: emailId, needs_review: needsReview, was: e.needs_review });
+  return out;
+}
+
 export async function writeFollowup(initialEmail) {
   const { llm } = await providers();
   const settings = await getSettings();

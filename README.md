@@ -77,7 +77,7 @@ Haiku writes the drafts by default, so every draft is checked by code, whichever
 
 * **Writing rules** (`src/pipeline/rules.js`): body 120 to 170 words before the signature; banned phrases ("I hope this email finds you well", "passionate", "leverage", "synergy", "delve", "support you", "Dear Hiring Manager" and about 40 more); no em dashes; at most one exclamation mark; no bullet lists, markdown or `[placeholders]`; a short subject with no clickbait.
 * **Grounding** (`src/pipeline/checker.js`): any number or technology in a sentence about Kartik must appear in `profile.json`. In a sentence about the company it must appear in the brief or the profile. "I built a Kafka pipeline handling 2 million events" fails because neither Kafka nor "2 million" is in his resume.
-* **Fact checker** (LLM, then verified in code): lists every claim. A company claim must cite a URL that is in the brief. A Kartik claim must quote text that really appears in `profile.json`. The model's own "supported: true" is not trusted on its own.
+* **Fact checker** (LLM, then verified in code): lists every claim and marks it a fact or an opinion. Only facts are checked. A company fact must cite a URL that is in the brief or the job post the email answers (a supported claim about the round with no URL is tied to the funding article). A fact about Kartik must quote text that really appears in `profile.json`, and may only name technologies and numbers that are in the resume entry it quotes ("built Sales Desk on TypeScript" fails because that project's stack has no TypeScript). Opinions (interest, enthusiasm, comfort, "familiar ground", the ask) are kept for the record but never hold an email; a claim that names a technology or a number is always treated as a fact. "Fresher" / "graduated 2026" counts as supported by the 2026 degree. The model's own "supported: true" is not trusted on its own.
 
 If a draft fails, it is regenerated once with the exact problems listed. If it still fails, it is saved with a **Needs review** flag and is not drafted automatically. Kartik can edit it on the company page (the rules re-run for free) and then create the draft.
 
@@ -127,6 +127,8 @@ npm run discover
 npm run sync-gmail
 npm run repair-domains                 # fix companies stored with a job-board domain (free, no API calls)
 npm run retry-contact -- --company 25  # look for a contact again from the stored brief, then write
+npm run clean-funded -- --dry-run      # re-read funded companies' headlines with the current name rules (free); drop --dry-run to apply
+npm run recheck                        # re-run only the fact checker on emails that need review (one Haiku call each, capped at $0.05 a run)
 npm run build-profile             # re-parse the resume HTML into data/profile.json
 npm test                          # needs: docker compose up -d postgres
 ```
@@ -154,7 +156,7 @@ All discovery sources are free; none uses the Claude API except the optional sin
 | Workable, Recruitee | `apply.workable.com/api/v1/widget/accounts/{x}`, `{x}.recruitee.com/api/offers` | Parsers exist; no seed company used them when checked |
 | HN Who is hiring | `hn.algolia.com/api/v1` | Latest thread, remote roles open to India |
 | Remotive, RemoteOK | `remotive.com/api/remote-jobs`, `remoteok.com/api` | Only posts whose location allows India (worldwide, APAC, India) |
-| Funding news | Inc42 `/buzz/feed/`, YourStory `/category/funding/feed`, TechCrunch `/tag/funding/feed/`, 3 Google News RSS queries | Headlines parsed in code: company, amount, round, investors, date. Fund closes and market reports are skipped. The startup's own domain is resolved from the article or by checking `name.com/.ai/.in/.io/.co` whose page title names the company |
+| Funding news | Inc42 `/buzz/feed/`, YourStory `/category/funding/feed`, TechCrunch `/tag/funding/feed/`, 3 Google News RSS queries | Headlines parsed in code: company, amount, round, investors, date. Fund closes, market reports and rumours ("reportedly", "in talks") are skipped. Prefixes such as "Y Combinator-backed", "Bengaluru-based" or "Fintech startup" and trailing words ("to", "reportedly") are stripped; roundups ("Funding Wrap: A, B, C raise ...") are split into one company each, or dropped if a name cannot be split cleanly; generic phrases ("Bengaluru startup"), large established companies (DeepSeek, OpenAI, Tata ...) and non-tech businesses (hospitals, rehab centres, schools, restaurants and food brands, NGOs) are dropped. A name that was skipped before is never added again. The startup's own domain is resolved from the article or by checking `name.com/.ai/.in/.io/.co` whose page title names the company |
 | Job-alert emails | Gmail API, `newer_than:3d from:(...)`, read-only | LinkedIn, Naukri, Internshala, Wellfound, Instahyre, Cutshort, Indeed (choose in Settings). Never modified, labelled or deleted; no other mail is read. Links are kept as the "Apply link" and never opened. Parsed in code; up to 3 Haiku calls per run for emails the parser cannot read (`api_usage` stage `alerts`). Each message is read once (`alert_messages`) |
 
 Entrackr's feeds returned 404 when checked and are not used.

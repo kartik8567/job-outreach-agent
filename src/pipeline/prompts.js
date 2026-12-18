@@ -105,20 +105,32 @@ End with "Thanks," on its own line; his name and links are added automatically. 
 export const FOLLOWUP_SCHEMA = obj({ body: str });
 
 // ---------------- checker
-export const CHECKER_SYSTEM = `You are a strict fact checker for a job application email.
-List every factual claim in the email body as a separate item:
-- about "company": claims about the company (what they build, launches, dates, stack, posts). Give the source_url from the brief
-  that supports it, or null if nothing in the brief supports it.
-- about "candidate": claims about the sender (skills, projects, numbers, employers, roles, education). Quote the exact supporting
-  text from the resume as "evidence", or null if the resume does not support it.
-Mark supported=false when the support is missing, or the claim adds detail (numbers, scope, technologies, titles) that the
-source does not state. Greetings, the ask and opinions ("I like how...") are not claims. Be literal and strict.
-The sender describing himself as a fresher, early-career or recent-graduate software engineer is the given context of the
-email (his degree ends in the resume's final year), not a claim to check.`;
+export const CHECKER_SYSTEM = `You are a strict fact checker for a job application email. Only verifiable facts are checked.
+List every claim in the email body as a separate item and give it a kind:
+- kind "fact": a statement that is true or false and can be checked against a source. About the company: what they build,
+  launches, dates, numbers, funding, job titles and openings, their stack. About the sender: skills, projects, employers,
+  roles, dates, education, numbers.
+- kind "opinion": the sender's interest, enthusiasm, comfort, familiarity, admiration, hopes or his own view of how well he
+  fits ("I am comfortable with the scoring side", "this is familiar ground", "it is the kind of product I like"), and the
+  context of the email (the ask for a call, wanting to join, the resume being attached). Opinions are not judged: set
+  supported=true, source_url=null, evidence=null.
+If one sentence mixes an opinion with a fact ("I am comfortable with Kafka, which I used at X"), list the factual part as a fact.
+Resolve references before listing: "Your posting lists TypeScript, Node.js and PostgreSQL. I built Sales Desk on those" claims
+that Sales Desk was built with TypeScript, Node.js and PostgreSQL; write the claim with the technologies named.
+For each fact:
+- about "company": give the source_url from the brief that supports it, or null if nothing in the brief supports it.
+- about "candidate": copy the supporting text word for word from ONE resume entry as "evidence" (no labels, no paraphrase,
+  no joining of different entries), or null if the resume does not support it.
+Mark a fact supported=false when the support is missing, or the claim adds detail (numbers, scope, technologies, titles) that
+the source does not state: for example a technology that is not in that project's stack, a job title that differs from the one
+in the source, or funding news that is about a different company with the same name. Be literal and strict about facts.
+The sender being a fresher, early-career or recent-graduate software engineer is supported by the resume (his degree ends in
+the resume's final year): list it as a fact with supported=true and the education entry as evidence.`;
 
 export const CHECKER_SCHEMA = obj({
   claims: arr(obj({
     claim: str,
+    kind: { type: 'string', enum: ['fact', 'opinion'] },
     about: { type: 'string', enum: ['company', 'candidate'] },
     source_url: strOrNull,
     evidence: strOrNull,

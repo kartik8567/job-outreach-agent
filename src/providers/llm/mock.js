@@ -150,18 +150,23 @@ export function createMockLlm() {
       const facts = [brief.what_they_build, brief.who_for, ...brief.recent, ...brief.tech_stack.map((t) => ({ text: t.name, source_url: t.source_url }))];
       const claims = [];
       for (const s of sentences(body.split('\n').filter((l) => !/^(hi|hello|thanks)\b/i.test(l.trim())).join(' '))) {
-        if (/15-minute call|resume is attached|join your|consider me|kind of product i like|taught me to care/i.test(s)) continue;
+        if (/15-minute call|resume is attached|join your|consider me|kind of product i like/i.test(s)) continue;
+        // A self-assessment, listed the way a sloppy checker might (unsupported); code must not let it flag the email.
+        if (/taught me to care/i.test(s)) {
+          claims.push({ claim: s, kind: 'opinion', about: 'candidate', source_url: null, evidence: null, supported: false, note: 'self-assessment, not in the resume' });
+          continue;
+        }
         if (isFirstPerson(s) && !/\b(you|your|saw that|read)\b/i.test(s)) {
           let best = { score: 0, text: null };
           for (const t of profileTexts) { const sc = overlap(s, t); if (sc > best.score) best = { score: sc, text: t }; }
           const nums = numbersIn(s).filter((n) => n !== '15');
           const allNums = new Set(numbersIn(profileTexts.join(' ')));
           const numsOk = nums.every((n) => allNums.has(n));
-          claims.push({ claim: s, about: 'candidate', source_url: null, evidence: best.score >= 0.5 ? best.text : null, supported: best.score >= 0.5 && numsOk, note: null });
+          claims.push({ claim: s, kind: 'fact', about: 'candidate', source_url: null, evidence: best.score >= 0.5 ? best.text : null, supported: best.score >= 0.5 && numsOk, note: null });
         } else {
           let best = { score: 0, f: null };
           for (const f of facts) { const sc = overlap(f.text, s); if (sc > best.score) best = { score: sc, f }; }
-          claims.push({ claim: s, about: 'company', source_url: best.score >= 0.35 ? best.f.source_url : null, evidence: null, supported: best.score >= 0.35, note: null });
+          claims.push({ claim: s, kind: 'fact', about: 'company', source_url: best.score >= 0.35 ? best.f.source_url : null, evidence: null, supported: best.score >= 0.35, note: null });
         }
       }
       return { json: { claims } };

@@ -15,13 +15,13 @@ import { providers } from '../providers/index.js';
 import { webSearchTool } from '../providers/llm/tools.js';
 import { normalizeDomain, isPlatformHost } from '../lib/domain.js';
 import { htmlToText } from '../lib/html.js';
-import { getSettings, isSuppressed, logEvent, recordUsage, usedTools, withLock } from '../lib/store.js';
+import { getSettings, isSuppressed, logEvent, recordUsage, setStage, usedTools, withLock } from '../lib/store.js';
 import { resolveDomain, resolveFundedDomain, upsertUnverifiedCompany, repairDomains } from './domains.js';
 import { log } from '../lib/log.js';
 import { fetchBoard } from '../sources/ats.js';
 import { fetchHnPosts } from '../sources/hn.js';
 import { fetchRemotePosts } from '../sources/remote.js';
-import { fetchFundingNews } from '../sources/funding.js';
+import { fetchFundingNews, parseFundingHeadlines, rejectReason } from '../sources/funding.js';
 import { ALERT_PLATFORMS, gmailQuery, platformOf, parseAlertHtml } from '../sources/alerts.js';
 import { matchJob, isFresh, MAX_POST_AGE_DAYS } from './match.js';
 import { DISCOVER_SEARCH_SYSTEM, DISCOVER_STRUCTURE_SYSTEM, DISCOVER_SCHEMA, ALERT_EXTRACT_SYSTEM, ALERT_SCHEMA } from './prompts.js';
@@ -136,6 +136,9 @@ async function fromFunding(http, stats, now) {
   for (const it of items) {
     const funding = { round: it.round, amount: it.amount, date: it.date, investors: it.investors, url: it.url, title: it.title, source: it.source, publisher: it.publisher };
     try {
+      // A name that was skipped before (by Kartik or by the name cleanup) is never added again.
+      const { rowCount: skippedBefore } = await query(`SELECT 1 FROM companies WHERE lower(name)=lower($1) AND stage IN ('skipped','suppressed')`, [it.company]);
+      if (skippedBefore) { stats.skippedBefore = (stats.skippedBefore || 0) + 1; continue; }
       const r = await resolveFundedDomain({ name: it.company, articleUrl: it.url });
       if (!r) {
         const c = await upsertUnverifiedCompany({ name: it.company, source: `funding:${it.source}` });
@@ -151,6 +154,45 @@ async function fromFunding(http, stats, now) {
       stats.errors.push(`${it.company}: ${err.message}`);
     }
   }
+}
+
+// Re-reads the stored headline of every funded company with the current parser. Free, no API calls.
+//  - the headline gives no usable startup (rumour, big company, generic phrase, non-tech business): skipped;
+//  - it gives a cleaner name ("Y Combinator-backed Firstwork" -> "Firstwork"): renamed, or skipped as a duplicate
+//    when a company with that name already exists;
+//  - it is a roundup of several startups mashed into one name: skipped (each startup is its own company).
+// Companies that already have an email are never changed, only reported. Skips go through the normal skip stage
+// with the reason in the activity log, and discovery never re-adds a skipped name.
+export async function cleanFundedNames({ dryRun = false } = {}) {
+  const { rows } = await query(
+    `SELECT c.id, c.name, c.stage, c.domain, c.funding->>'title' AS title,
+       (SELECT count(*)::int FROM emails e WHERE e.company_id=c.id) AS emails
+     FROM companies c WHERE c.track='funded' AND c.stage NOT IN ('skipped','suppressed') AND c.funding->>'title' IS NOT NULL ORDER BY c.id`);
+  const report = { renamed: [], skipped: [], keptWithEmail: [] };
+  for (const c of rows) {
+    const names = parseFundingHeadlines(c.title).map((x) => x.company);
+    if (names.includes(c.name)) continue;
+    let action;
+    if (!names.length) action = { skip: rejectReason(c.title) };
+    else if (names.length > 1) action = { skip: `a roundup headline naming ${names.join(', ')}; each is its own company` };
+    else {
+      const { rows: [twin] } = await query('SELECT id, name FROM companies WHERE lower(name)=lower($1) AND id<>$2 ORDER BY id LIMIT 1', [names[0], c.id]);
+      action = twin ? { skip: `duplicate of company #${twin.id} (${twin.name})` } : { rename: names[0] };
+    }
+    const entry = { id: c.id, name: c.name, stage: c.stage, ...action };
+    if (c.emails > 0) { report.keptWithEmail.push(entry); continue; }
+    if (action.rename) {
+      report.renamed.push(entry);
+      if (!dryRun) {
+        await query('UPDATE companies SET name=$2, updated_at=now() WHERE id=$1', [c.id, action.rename]);
+        await logEvent(c.id, 'renamed', { from: c.name, to: action.rename, why: 'name cleaned from the funding headline', by: 'name cleanup' });
+      }
+    } else {
+      report.skipped.push(entry);
+      if (!dryRun) await setStage(c.id, 'skipped', { by: 'name cleanup', reason: action.skip, from: c.stage });
+    }
+  }
+  return report;
 }
 
 // Job-alert emails in Kartik's Gmail (read-only). Links in them are tracking links: stored as the Apply link,
