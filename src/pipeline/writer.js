@@ -5,7 +5,9 @@ import { query } from '../db/pool.js';
 import { providers } from '../providers/index.js';
 import { getSettings, setStage, recordUsage, isSuppressed, logEvent } from '../lib/store.js';
 import { loadProfile, profileItems, signature } from '../lib/profile.js';
-import { checkRules, FUNDING_RE, openingOf } from './rules.js';
+import { checkRules, FUNDING_RE, openingOf, pickSubjectStyle, SUBJECT_STYLES, subjectShape, SUBJECT_TEMPLATE_TEXT, SUBJECT_SHAPE_WINDOW } from './rules.js';
+import { chooseProof, proofIssues, PROOFS } from './proof.js';
+import { fieldText } from '../resume/tailor.js';
 import { checkEmail, briefFacts } from './checker.js';
 import { WRITER_SYSTEM, EMAIL_SCHEMA, FOLLOWUP_SYSTEM, FOLLOWUP_SCHEMA } from './prompts.js';
 
@@ -22,7 +24,19 @@ export function assembleBody(modelBody, sig) {
   return { text, body: `${text}\n${sig}` };
 }
 
-function pickItems(brief, items, profile) {
+const withEmployer = (it, profile) => {
+  const exp = /^exp(\d+)/.exec(it.id);
+  return { ...it, employer: exp ? profile.experience[Number(exp[1])].company : null };
+};
+
+// The lead projects of the latest emails to other companies, newest first.
+export async function recentProofs(companyId, limit = 3) {
+  const { rows } = await query(
+    `SELECT proof_key FROM emails WHERE kind='initial' AND company_id <> $1 AND proof_key IS NOT NULL ORDER BY updated_at DESC LIMIT $2`, [companyId, limit]);
+  return rows.map((r) => r.proof_key);
+}
+
+export function pickItems(brief, items, profile) {
   const byId = new Map(items.map((i) => [i.id, i]));
   const chosen = [];
   for (const h of brief.hooks || []) {
@@ -35,10 +49,7 @@ function pickItems(brief, items, profile) {
     const it = byId.get(id);
     if (it && !chosen.includes(it)) chosen.push(it);
   }
-  return chosen.slice(0, 3).map((it) => {
-    const exp = /^exp(\d+)/.exec(it.id);
-    return { ...it, employer: exp ? profile.experience[Number(exp[1])].company : null };
-  });
+  return chosen.slice(0, 3).map((it) => withEmployer(it, profile));
 }
 
 // Funding news is only how a startup was found: those facts never reach the writer.
@@ -88,9 +99,10 @@ async function loadContext(companyId) {
 /**
  * Writes (and by default stores) the first email for a company.
  * store: false returns the result without saving it (used for samples); contact: use this contact instead of the primary one;
- * maxTokens caps each model call's output so the worst-case cost is known in advance.
+ * maxTokens caps each model call's output so the worst-case cost is known in advance; canSpend(attempt) is asked before
+ * each attempt (writer + checker) and can stop a rewrite that would go over a spend cap.
  */
-export async function writeEmail(companyId, { force = false, store = true, contact: contactOverride = null, maxTokens } = {}) {
+export async function writeEmail(companyId, { force = false, store = true, contact: contactOverride = null, maxTokens, canSpend = null } = {}) {
   const { llm } = await providers();
   const settings = await getSettings();
   const ctx = await loadContext(companyId);
@@ -105,13 +117,19 @@ export async function writeEmail(companyId, { force = false, store = true, conta
   if (store && existing && !force) return existing;
 
   const profile = loadProfile();
-  const items = pickItems(brief, profileItems(profile), profile);
+  const allItems = profileItems(profile);
   const funded = company.track === 'funded';
+  // The project the email leads with, chosen here by what they build (not by the model).
+  const proof = chooseProof({ text: `${fieldText(brief)}\n${jobPost?.title || ''}`, recent: await recentProofs(companyId), items: allItems });
+  const items = proof.items.length ? proof.items.map((it) => withEmployer(it, profile)) : pickItems(brief, allItems, profile);
+  const itemIds = new Set(items.map((i) => i.id));
   const role = funded ? 'backend / full-stack engineer' : (jobPost?.title || settings.targetRoles[0]);
   const sig = signature(profile);
   const model = settings.models.writer;
   const greeting = greetingFor(company, contact);
   const recent = await recentOpenings(companyId);
+  const subjectStyle = pickSubjectStyle(recent.map((r) => r.subject));
+  const shapes = [...new Set(recent.slice(0, SUBJECT_SHAPE_WINDOW).map((r) => subjectShape(r.subject)).filter((x) => x.split(' ').length > 2))];
   const facts = briefFacts(brief).map((f) => `- ${f.text}${f.date ? ` (${f.date})` : ''} [source: ${f.source_url}]`).join('\n');
   const who = contact.contact_type === 'founder'
     ? `${contact.name}${contact.role ? `, ${contact.role}` : ''} (their own published address)`
@@ -124,28 +142,41 @@ export async function writeEmail(companyId, { force = false, store = true, conta
       ? `Track: funded. There is no job post: he asks to join the engineering team as a ${role}. Do not mention funding.`
       : `Role: ${role}${jobPost ? ` (job post: "${jobPost.title}", ${jobPost.url})` : ' (no specific job post)'}`,
     '', 'Research brief (use only these company facts, cite the source URL for each one you use):', facts,
-    '', 'Suggested hooks:', ...(brief.hooks || []).map((h) => `- ${h.hook}`),
-    '', 'Resume items you may use (only these facts about the candidate; pick the 1 or 2 most relevant):',
+    '', 'Suggested hooks:', ...(brief.hooks || []).filter((h) => !h.resume_item_id || itemIds.has(h.resume_item_id)).map((h) => `- ${h.hook}`),
+    '', `Main example (required): the ${PROOFS[proof.primary].label}. Build the second paragraph around it, with its real number if it has one.`,
+    proof.secondary ? `Optional second example, one short clause at most: the ${PROOFS[proof.secondary].label}.` : '',
+    'Do not mention any other project of his, or numbers from other projects.',
+    'Resume items you may use (only these facts about the candidate):',
     ...items.map((i) => `- [${i.id}] ${i.where}: ${i.text}`),
     '', `Candidate skills (resume): ${Object.values(profile.skills).flat().join(', ')}`,
     ...(recent.length ? ['', 'Recent emails opened like this and used these subjects; do not reuse either:',
       ...recent.slice(0, 8).map((r) => `- "${r.opening.slice(0, 120)}" / subject "${r.subject}"`)] : []),
-  ].join('\n');
+    '', `Subject style for this email: ${SUBJECT_STYLES[subjectStyle]}.`,
+    `Subject patterns you must not use (X = any name or noun): ${[SUBJECT_TEMPLATE_TEXT, ...shapes.map((x) => `"${x}"`)].join('; ')}.`,
+    '', 'Length: aim for 110 to 125 words before the sign-off (hard limits 90 and 140). Count the words before you answer.',
+  ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
 
   let attempt = 0;
   let feedback = '';
   let result;
   while (attempt < 2) {
+    if (canSpend && !(await canSpend(attempt + 1))) {
+      if (!result) throw new Error('Spend cap reached before writing');
+      result.checker = { ...result.checker, rewrite_skipped: 'spend cap' };
+      break;
+    }
     attempt++;
     const out = await llm.run('write_email', {
       model, system: WRITER_SYSTEM, schema: EMAIL_SCHEMA, effort: 'medium', ...(maxTokens ? { maxTokens } : {}),
       prompt: feedback ? `${basePrompt}\n\nYour previous draft failed these checks. Fix every one:\n${feedback}` : basePrompt,
-      input: { company, brief, items, jobPost: funded ? null : jobPost, contact, role, attempt, feedback, track: company.track || 'job', greeting, recent },
+      input: { company, brief, items, jobPost: funded ? null : jobPost, contact, role, attempt, feedback, track: company.track || 'job', greeting, recent, proof, subjectStyle },
     });
     await recordUsage({ companyId, stage: 'writer', model, ...out.usage });
     const subject = String(out.json.subject || '').trim();
     const { text, body } = assembleBody(out.json.body, sig);
     const rules = checkRules({ subject, body, signature: sig, track: company.track || 'job', greeting, recent, names: [company.name] });
+    rules.issues.push(...proofIssues(text, proof, allItems));
+    rules.passed = rules.issues.length === 0;
     const checker = await checkEmail({
       companyId, company, brief, subject, text, writerClaims: out.json.company_claims || [], jobPost: funded ? null : jobPost, model: settings.models.checker, rulesPassed: rules.passed, maxTokens,
     });
@@ -157,16 +188,18 @@ export async function writeEmail(companyId, { force = false, store = true, conta
 
   const needsReview = !(result.rules.passed && result.checker.passed);
   const checkerOut = { ...result.checker, attempts: attempt };
-  if (!store) return { ...result, checker: checkerOut, needs_review: needsReview, attempts: attempt, to_email: contact.email, greeting, contact };
+  const proofOut = { primary: proof.primary, secondary: proof.secondary, field: proof.field, reason: proof.reason, subject_style: subjectStyle };
+  if (!store) return { ...result, checker: checkerOut, needs_review: needsReview, attempts: attempt, to_email: contact.email, greeting, contact, proof: proofOut };
   const { rows: [email] } = await query(
-    `INSERT INTO emails(company_id, kind, to_email, subject, body, model, rules, checker, needs_review)
-     VALUES ($1,'initial',$2,$3,$4,$5,$6,$7,$8)
+    `INSERT INTO emails(company_id, kind, to_email, subject, body, model, rules, checker, needs_review, proof_key, proof)
+     VALUES ($1,'initial',$2,$3,$4,$5,$6,$7,$8,$9,$10)
      ON CONFLICT (company_id, kind) DO UPDATE SET to_email=EXCLUDED.to_email, subject=EXCLUDED.subject, body=EXCLUDED.body,
        model=EXCLUDED.model, rules=EXCLUDED.rules, checker=EXCLUDED.checker, needs_review=EXCLUDED.needs_review,
+       proof_key=EXCLUDED.proof_key, proof=EXCLUDED.proof,
        send_state=NULL, send_requested_at=NULL, send_scheduled_at=NULL, send_error=NULL,
        version=emails.version+1, updated_at=now()
      RETURNING *`,
-    [companyId, contact.email, result.subject, result.body, result.model, result.rules, checkerOut, needsReview],
+    [companyId, contact.email, result.subject, result.body, result.model, result.rules, checkerOut, needsReview, proof.primary, proofOut],
   );
   await setStage(companyId, 'email_ready', { needs_review: needsReview, attempts: attempt });
   return email;

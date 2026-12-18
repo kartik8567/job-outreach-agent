@@ -11,7 +11,7 @@ const body = (text) => assembleBody(text, sig).body;
 const good = `Hi Ledgerly team,\n\n${filler(110)}.\n\nThanks,`;
 
 test('a clean 110-word body passes', () => {
-  const r = checkRules({ subject: 'AutoMatch and a pipeline I built', body: body(good), signature: sig });
+  const r = checkRules({ subject: 'How does AutoMatch handle partial payments?', body: body(good), signature: sig });
   assert.equal(r.passed, true, JSON.stringify(r.issues));
   assert.ok(r.words >= 90 && r.words <= 140);
 });

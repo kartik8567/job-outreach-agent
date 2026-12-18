@@ -73,26 +73,29 @@ Facts:
 - NEVER mention funding, raises, rounds, investors, valuations, amounts of money, or "congrats on the round". Funding news is only
   how he found them; it must not appear in the email or the subject.
 - Facts about Kartik come ONLY from the resume items given. Never add skills, numbers, employers, titles or projects.
-  Use a real number from the chosen item when it has one, exactly as written.
+  The request names his main example: build the second paragraph around that project, using its real number when it has
+  one, exactly as written. Do not bring in any other project of his.
 
 Shape (plain paragraphs, no list, no headings, no markdown, no links; his GitHub is in the signature):
 1. The greeting line exactly as given in the request.
 2. The specific thing they built and why it genuinely excites him (one or two sentences).
-3. One concrete thing he built that connects to it, with its real number if there is one.
+3. The main example named in the request: what he built and how it connects to their product.
 4. The ask in his own voice, for example "I'd love to be part of what you're building. Would you give me a chance?" and a 15-minute call.
    Mention that his resume is attached. If the request says "Track: funded" there is no job post: never say or imply they posted
    a job, an opening, a vacancy or a role.
 5. A short sign-off such as "Thanks," on its own line. Do NOT write his name, links or phone; they are added automatically.
 
 Style rules (hard, checked in code):
-- Body 90 to 140 words before the sign-off. At most 3 sentences may start with "I"; vary how sentences begin.
+- Body 90 to 140 words before the sign-off; aim for 110 to 125 and count before answering. At most 3 sentences may start
+  with "I"; vary how sentences begin.
 - Never use: "I hope this email finds you well", "I am excited to", "I am thrilled to", "passionate about", "leverage",
   "I came across", "delve", "synergy", "reach out", "I wanted to", "cutting-edge", "innovative", "Dear Hiring Manager".
 - No dashes as punctuation (no em dash). At most one exclamation mark. One sincere compliment at most.
 - Do not open the way the recent emails listed in the request open; write a fresh first sentence.
-- Subject: what a person would type to someone they respect, under 60 characters, about their product or his related work.
+- Subject: what a person would type to someone they respect, under 60 characters. Use the subject style the request gives,
+  and none of the subject patterns it lists. Never "Your <thing> and a <thing> I built".
   No "Application for", no "Opportunity", no colon, no emoji, no funding, nothing in capitals.
-  Good: "Your reconciliation engine and a pipeline I built". Bad: "Application for Backend Role: Kartik".
+  Bad: "Application for Backend Role: Kartik", "Your reconciliation engine and a pipeline I built".
 Return JSON with subject, body (greeting to sign-off), and the company claims you made with their sources.`;
 
 export const EMAIL_SCHEMA = obj({

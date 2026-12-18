@@ -263,3 +263,11 @@ test('a new email does not reuse the opening or subject of a recent one (the wri
   assert.notEqual(second.body.split('\n')[2], first.body.split('\n')[2]);
   assert.equal(second.needs_review, false, JSON.stringify(second.rules.issues));
 });
+
+test('the stored email records the project it leads with, and leads with it', async () => {
+  const e = await writeEmail(id, { force: true });
+  const { rows: [row] } = await query('SELECT proof_key, proof FROM emails WHERE id=$1', [e.id]);
+  assert.ok(row.proof_key, 'proof_key stored');
+  assert.ok(row.proof.reason && row.proof.subject_style);
+  assert.ok(!e.rules.issues.some((i) => i.rule === 'proof'), JSON.stringify(e.rules.issues));
+});

@@ -132,8 +132,16 @@ export function createMockLlm() {
       if (wordCount(body) - 1 < BODY_MIN_WORDS) body = make(!!b && wordCount(make(true, true)) - 1 <= BODY_MAX_WORDS, true);
       const launched = recent?.text.match(/(?:launched|shipped|released|opened|announced|started|added) ([^,.]+?)(?: for | to | on | with |[,.]|$)/);
       const topic = launched && /^[A-Z]/.test(launched[1]) ? launched[1].split(' ').slice(0, 4).join(' ') : company.name;
-      const subjects = [`${topic} and something I built`, `A question about ${topic}`, `${topic} caught my eye`, `Loved reading about ${topic}`,
-        `Could I help build ${topic}?`, `Building ${topic} with your team`, `${topic}, and why I want in`, `Your work on ${topic}`];
+      // Subjects in the style the writer was given first, then the other styles.
+      const mine = input.proof?.primary ? String(a.text).split(/[,.:(]/)[0].split(' ').slice(0, 4).join(' ').toLowerCase() : 'a pipeline';
+      const pools = {
+        question: [`How did you build ${topic}?`, `What is next for ${topic}?`, `Room for one more engineer on ${topic}?`],
+        statement: [`${topic} looks carefully built`, `Thoughts on ${topic}`, `Building ${topic} with your team`],
+        short: [`loved reading about ${topic}`, `${topic} caught my eye`, `really liked ${topic}`],
+        pairing: [`${topic} + ${mine}`],
+      };
+      const style = input.subjectStyle || 'statement';
+      const subjects = [style, ...Object.keys(pools).filter((k) => k !== style)].flatMap((k) => pools[k]);
       const subject = subjects.find((x) => !repeatIssues({ subject: x, text: '' }, input.recent || [], [company.name, topic]).length) || subjects[0];
       return {
         json: {

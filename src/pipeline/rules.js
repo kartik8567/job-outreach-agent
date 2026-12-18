@@ -63,6 +63,49 @@ export function similarity(a, b, strip = []) {
 }
 
 // recent: [{ subject, opening, names: [company name, ...] }] from the last emails written.
+// "Your X and a pipeline I built" and its cousins: the subject template the first emails all fell into.
+export const SUBJECT_TEMPLATE_RE = /\band (?:a|an|my|one|the|some)\b[^?]*\bI (?:built|made|shipped|wrote|did)\s*$/i;
+export const SUBJECT_TEMPLATE_TEXT = '"Your <thing> and a <thing> I built" (or any "... and a ... I built")';
+
+// The shape of a subject: small function words kept, everything else (names, products, nouns) folded into X.
+// "Your TITAN 30 and a lead pipeline I built" and "Your Stripe sandbox run and a pipeline I built" have the same shape.
+const SHAPE_WORDS = new Set("your you a an the and my i i've i'd built made for with on of to in about at from how what why could would can is are this that we our me it +".split(' '));
+export function subjectShape(subject) {
+  const out = [];
+  for (const w of String(subject || '').replace(/’/g, "'").split(/\s+/).filter(Boolean)) {
+    const lw = w.toLowerCase().replace(/[^a-z'+]/g, '');
+    const tok = SHAPE_WORDS.has(lw) ? lw : 'X';
+    if (!(tok === 'X' && out.at(-1) === 'X')) out.push(tok);
+  }
+  return out.join(' ') + (/\?\s*$/.test(String(subject || '')) ? ' ?' : '');
+}
+// A shape is only distinctive enough to compare when it has at least two function words.
+const shapeCounts = (shape) => shape.split(' ').filter((t) => t !== 'X' && t !== '?').length >= 2;
+export const SUBJECT_SHAPE_WINDOW = 10;
+
+// Kinds of subject, so consecutive emails differ in structure, not only in wording. The writer is told which one to use.
+export const SUBJECT_STYLES = {
+  question: 'a short, specific question to them that ends with a question mark (for example "How do you keep offline installs in sync?")',
+  statement: 'a plain statement about their product, no mention of him (for example "Fixing bad records before they land")',
+  short: '3 to 5 words, mostly lowercase, like a note to a colleague (for example "loved the sandbox demo")',
+  pairing: 'their feature plus one thing of his, joined with a plus sign (for example "AutoMatch + a dedupe pipeline")',
+};
+export function subjectStyleOf(subject) {
+  const s = String(subject || '').trim();
+  if (/\?$/.test(s)) return 'question';
+  if (/ \+ /.test(s) || /\b(I built|I made|my)\b/i.test(s)) return 'pairing';
+  const words = s.split(/\s+/).filter(Boolean);
+  if (words.length <= 5 && s === s.toLowerCase()) return 'short';
+  return 'statement';
+}
+// The style least used in the last 6 subjects; the pairing style only occasionally.
+export function pickSubjectStyle(recentSubjects = []) {
+  const used = { question: 0, statement: 0, short: 0, pairing: 1 };
+  recentSubjects.slice(0, 6).forEach((x) => { used[subjectStyleOf(x)] += 1; });
+  const last = recentSubjects[0] ? subjectStyleOf(recentSubjects[0]) : null;
+  return Object.keys(used).filter((k) => k !== last).sort((a, b) => used[a] - used[b])[0];
+}
+
 export function repeatIssues({ subject, text }, recent = [], names = []) {
   const issues = [];
   const opening = openingOf(text);
@@ -80,6 +123,11 @@ export function repeatIssues({ subject, text }, recent = [], names = []) {
       issues.push({ rule: 'repeat', detail: `Subject is too close to a recent one ("${r.subject}"). Write a different subject.` });
       break;
     }
+  }
+  const shape = subject ? subjectShape(subject) : '';
+  if (shape && shapeCounts(shape) && !issues.some((i) => i.detail.startsWith('Subject'))) {
+    const same = recent.slice(0, SUBJECT_SHAPE_WINDOW).find((r) => r.subject && subjectShape(r.subject) === shape);
+    if (same) issues.push({ rule: 'repeat', detail: `Subject has the same pattern as a recent one ("${same.subject}"). Use a different kind of subject.` });
   }
   return issues;
 }
@@ -159,6 +207,7 @@ export function checkRules({ subject, body, signature, kind = 'initial', track =
   if (kind === 'initial' && /\b(application for|applying for)\b/i.test(s)) issues.push({ rule: 'subject', detail: 'Subject reads like a form ("Application for")' });
   if (kind === 'initial' && /opportunit/i.test(s)) issues.push({ rule: 'subject', detail: 'Subject says "opportunity"; name what you want to talk about instead' });
   if (kind === 'initial' && /:/.test(s)) issues.push({ rule: 'subject', detail: 'Subject has a colon, which reads like a template' });
+  if (kind === 'initial' && SUBJECT_TEMPLATE_RE.test(s)) issues.push({ rule: 'subject', detail: 'Subject uses the "Your X and a Y I built" template; write a different kind of subject' });
   if (EMOJI_RE.test(s)) issues.push({ rule: 'subject', detail: 'Subject has an emoji' });
 
   return { passed: issues.length === 0, words, issues };

@@ -23,6 +23,7 @@
     "clean-funded": "node --env-file-if-exists=.env src/cli.js clean-funded",
     "recheck": "node --env-file-if-exists=.env src/cli.js recheck",
     "samples": "node --env-file-if-exists=.env scripts/samples.js",
+    "rewrite": "node --env-file-if-exists=.env scripts/rewrite.js",
     "test": "node --test --test-concurrency=1 --import ./test/setup-env.js \"test/**/*.test.js\"",
     "build-fixtures": "node scripts/build-fixtures.js"
   },

@@ -30,7 +30,13 @@ test('subjects read like a person wrote them: no "Application for", "Opportunity
   for (const s of ['Application for Backend Developer', 'An opportunity to contribute', 'Backend Developer: Kartik', 'Loved your launch 🚀']) {
     assert.ok(has(rules(s, ok), 'subject'), s);
   }
-  assert.ok(!has(rules('Your reconciliation engine and a pipeline I built', ok), 'subject'));
+  for (const s of ['How does AutoMatch handle partial payments?', 'Fixing bad records before they land', 'loved the sandbox demo', 'AutoMatch + a dedupe pipeline']) {
+    assert.ok(!has(rules(s, ok), 'subject'), s);
+  }
+  // The template every early email fell into is rejected outright.
+  for (const s of ['Your reconciliation engine and a pipeline I built', 'Your TITAN 30 and a lead pipeline I built', 'AutoMatch and a pipeline I built']) {
+    assert.ok(has(rules(s, ok), 'subject'), s);
+  }
   // A follow-up keeps "Re: <subject>".
   assert.ok(!has(checkRules({ subject: 'Re: Your reconciliation engine', body: body(`Hi team,\n\n${filler(40)}.\n\nThanks,`), signature: sig, kind: 'followup' }), 'subject'));
 });
@@ -134,4 +140,78 @@ test('"raised an early alert" is not funding talk; "raised $3M" and "raised a se
   assert.ok(!FUNDING_RE.test('Their design raised the bar for me.'));
   assert.ok(FUNDING_RE.test('Unmannd raised a seed round.'));
   assert.ok(FUNDING_RE.test('They raised from Accel.'));
+});
+
+// ---- The proof project, chosen in code; varied subjects; numbers attributed by clause ----
+import { chooseProof, proofIssues, fieldScores } from '../src/pipeline/proof.js';
+import { profileItems } from '../src/lib/profile.js';
+import { groundingIssues } from '../src/pipeline/checker.js';
+import { subjectShape, pickSubjectStyle, subjectStyleOf } from '../src/pipeline/rules.js';
+
+const allItems = profileItems(loadProfile());
+const TEXTS = {
+  ai: 'An AI agents platform: LLM copilots with RAG over company docs and embeddings.',
+  drones: 'Autonomous aerial systems for defense, including cUAS interceptors and the TITAN 30 cargo drone.',
+  devtools: 'Catches silent breaks in integrations, with distributed workflows, exactly-once writes and API connectors.',
+  fintech: 'UPI payments and invoice reconciliation for lending teams; billing and ledgers.',
+  none: 'We make handmade shoes.',
+};
+
+test('the main example is chosen by what they build: AI -> RAG chatbot, drones -> BlazeEye, devtools -> Sales Desk, fintech -> lead pipeline', () => {
+  assert.equal(chooseProof({ text: TEXTS.ai, items: allItems }).primary, 'rag');
+  assert.equal(chooseProof({ text: TEXTS.drones, items: allItems }).primary, 'blazeeye');
+  assert.equal(chooseProof({ text: TEXTS.devtools, items: allItems }).primary, 'salesdesk');
+  const fin = chooseProof({ text: TEXTS.fintech, items: allItems });
+  assert.deepEqual([fin.primary, fin.secondary], ['leadpipeline', 'payments']);
+  assert.ok(fin.items.every((i) => /lead|Razorpay/i.test(i.text)), 'only the chosen projects reach the writer');
+  assert.equal(fieldScores(TEXTS.none).length, 0);
+});
+
+test('consecutive emails do not lead with the same project when there is an alternative, and never three in a row', () => {
+  // Drones after a BlazeEye email: SignalMind leads instead.
+  assert.equal(chooseProof({ text: TEXTS.drones, recent: ['blazeeye'], items: allItems }).primary, 'signalmind');
+  // No clear field: rotate, least recently used first.
+  const seen = [];
+  let recent = [];
+  for (let i = 0; i < 6; i++) {
+    const c = chooseProof({ text: TEXTS.none, recent, items: allItems });
+    seen.push(c.primary);
+    recent = [c.primary, ...recent];
+  }
+  for (let i = 2; i < seen.length; i++) assert.ok(!(seen[i] === seen[i - 1] && seen[i] === seen[i - 2]), seen.join());
+  assert.ok(new Set(seen).size >= 3, seen.join());
+});
+
+test('the email must lead with the chosen project and not borrow another project or its numbers', () => {
+  const rag = chooseProof({ text: TEXTS.ai, items: allItems });
+  assert.deepEqual(proofIssues('Hi team,\n\nI built a RAG-based chatbot with hybrid search.\n\nThanks,', rag, allItems), []);
+  assert.ok(proofIssues('Hi team,\n\nI built a pipeline that took 1,832 records down to 903.\n\nThanks,', rag, allItems).some((i) => /main example/.test(i.detail)));
+  assert.ok(proofIssues('Hi team,\n\nMy RAG chatbot is like my lead pipeline, which took 1,832 records down to 903.\n\nThanks,', rag, allItems).some((i) => /lead pipeline/.test(i.detail)));
+});
+
+test('a subject with the same pattern as one of the last ten is rejected; the suggested style rotates', () => {
+  assert.equal(subjectShape('Your TITAN 30 and a lead pipeline I built'), subjectShape('Your Stripe sandbox run and a pipeline I built'));
+  const recent = [{ subject: 'A question about AutoMatch', opening: '' }];
+  assert.ok(rules('A question about Plane Initiatives', `Hi team,\n\n${filler(100)}.\n\nThanks,`, { recent, names: ['Plane'] }).issues.some((i) => i.rule === 'repeat'));
+  assert.ok(!rules('How do Initiatives roll up?', `Hi team,\n\n${filler(100)}.\n\nThanks,`, { recent, names: ['Plane'] }).issues.some((i) => i.rule === 'repeat'));
+  const subjects = [];
+  for (let i = 0; i < 7; i++) {
+    const style = pickSubjectStyle(subjects);
+    subjects.unshift({ question: 'How does it scale?', statement: 'Fixing bad records before they land', short: 'loved the demo', pairing: 'AutoMatch + a dedupe pipeline' }[style]);
+  }
+  const styles = subjects.map(subjectStyleOf);
+  assert.equal(new Set(styles).size, 4, subjects.join(' | '));
+  assert.ok(styles.every((x, i) => i === 0 || x !== styles[i - 1]), 'never the same style twice in a row');
+  assert.equal(styles.filter((x) => x === 'pairing').length, 1, 'the feature + mine style only occasionally');
+});
+
+test('numbers about their product are not checked against the resume; numbers in his own clauses still are', () => {
+  const brief = { what_they_build: { text: 'The TITAN 30 cargo drone carries a 30 kg payload over a 30 km range.', source_url: 'https://unmannd.example' }, recent: [], tech_stack: [], hooks: [], people: [] };
+  const profile = loadProfile();
+  const titan = 'Hi Unmannd team,\n\nA 30 kg payload and a 30 km range aimed at defense logistics is a hard problem to get right in software, and it is the kind of work I want to be close to.\n\nThanks,';
+  assert.deepEqual(groundingIssues({ text: titan, brief, profile, companyName: 'Unmannd' }), []);
+  const invented = 'Hi team,\n\nI built a pipeline that handled 30 orders a minute.\n\nThanks,';
+  assert.ok(groundingIssues({ text: invented, brief, profile, companyName: 'Unmannd' }).some((i) => i.rule === 'unsupported_number'), 'his own claim with a brief number still fails');
+  const carried = 'Hi team,\n\nI built a lead pipeline, cutting 30 records to 903 real people.\n\nThanks,';
+  assert.ok(groundingIssues({ text: carried, brief, profile, companyName: 'Unmannd' }).some((i) => i.detail.startsWith('"30"')), 'a clause that carries on from "I built" is his');
 });

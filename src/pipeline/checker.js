@@ -1,6 +1,6 @@
 // Fact checker. Two layers:
-//  1. Deterministic grounding in code: numbers and technologies in first-person sentences must appear in
-//     profile.json; in other sentences they must appear in the sourced brief or the profile.
+//  1. Deterministic grounding in code: numbers and technologies in clauses about the sender ("I built", "my", "cutting
+//     ...") must appear in profile.json; in clauses about the company they must appear in the sourced brief or the profile.
 //  2. Only when layer 1 and the writing rules pass: an LLM pass lists every claim and marks it fact or opinion. Opinions
 //     (interest, comfort, fit, the ask) are not judged. Code then verifies each fact: company facts must cite a URL that
 //     is in the brief; candidate facts must quote text that really is in profile.json, and may only name technologies
@@ -26,6 +26,23 @@ export function briefSourceSet(brief) {
   return new Set(briefFacts(brief).map((f) => cleanUrl(f.source_url)));
 }
 
+// Clauses of a sentence and who each one is about. A clause is about the sender when it has I / my / me, or when it
+// carries on from a clause about him ("..., cutting 1,832 records to 903", or a short list item "..., Rust"). Everything else ("A 30 kg payload and a
+// 30 km range ...") is about the company. A sender clause that also names them ("I read that your team ...") may use
+// their numbers too.
+const CONTINUES = /^(which|that|who|and|then|so|to|while|with|\w+ing)\b/i;
+export function clausesOf(sentence, companyName = '') {
+  const parts = String(sentence).split(/[,;:]\s+|\s+(?=(?:and|but|while|so|which)\s)/i).map((x) => x.trim()).filter(Boolean);
+  const out = [];
+  for (const text of parts) {
+    const prev = out.at(-1);
+    const sender = isFirstPerson(text) || (!!prev?.sender && (CONTINUES.test(text) || text.split(/\s+/).length <= 4) && !/\b(you|your|they|their|its)\b/i.test(text));
+    const namesThem = /\b(you|your|you're|they|their)\b/i.test(text) || (!!companyName && text.toLowerCase().includes(companyName.toLowerCase()));
+    out.push({ text, sender, aboutThem: !sender || namesThem });
+  }
+  return out;
+}
+
 // Deterministic layer. `extraText` = job post title etc. that the email may legitimately mention.
 export function groundingIssues({ text, brief, profile, companyName = '', extraText = '' }) {
   const pText = profileStrings(profile).join('\n');
@@ -38,14 +55,15 @@ export function groundingIssues({ text, brief, profile, companyName = '', extraT
   const issues = [];
   const body = text.split('\n').filter((l) => !/^\s*(hi|hello|dear)\b/i.test(l)).join('\n');
   for (const s of sentences(body)) {
-    const aboutThem = !isFirstPerson(s) || /\b(you|your|you're|they|their)\b/i.test(s) || (companyName && s.toLowerCase().includes(companyName.toLowerCase()));
-    for (const n of numbersIn(s)) {
-      if (ALWAYS_OK.has(n) || pNums.has(n) || (aboutThem && bNums.has(n))) continue;
-      issues.push({ rule: 'unsupported_number', detail: `"${n}" in "${s}" is not in ${aboutThem ? 'the brief or the resume' : 'the resume'}` });
-    }
-    for (const t of techIn(s)) {
-      if (pTech.has(t) || (aboutThem && bTech.has(t))) continue;
-      issues.push({ rule: 'unsupported_tech', detail: `"${t}" in "${s}" is not in ${aboutThem ? 'the brief or the resume' : 'the resume'}` });
+    for (const { text: c, aboutThem } of clausesOf(s, companyName)) {
+      for (const n of numbersIn(c)) {
+        if (ALWAYS_OK.has(n) || pNums.has(n) || (aboutThem && bNums.has(n))) continue;
+        issues.push({ rule: 'unsupported_number', detail: `"${n}" in "${s}" is not in ${aboutThem ? 'the brief or the resume' : 'the resume'}` });
+      }
+      for (const t of techIn(c)) {
+        if (pTech.has(t) || (aboutThem && bTech.has(t))) continue;
+        issues.push({ rule: 'unsupported_tech', detail: `"${t}" in "${s}" is not in ${aboutThem ? 'the brief or the resume' : 'the resume'}` });
+      }
     }
   }
   return issues;
