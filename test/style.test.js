@@ -128,3 +128,10 @@ test('"react" as a verb is not the React library; React, Express, Spark and Spri
   assert.deepEqual(techIn('Built with React and Express').sort(), ['express', 'react']);
   assert.ok(techIn('Apache Spark jobs').includes('spark'));
 });
+
+test('"raised an early alert" is not funding talk; "raised $3M" and "raised a seed round" are', () => {
+  assert.ok(!FUNDING_RE.test('It detected field fires and raised an early alert.'));
+  assert.ok(!FUNDING_RE.test('Their design raised the bar for me.'));
+  assert.ok(FUNDING_RE.test('Unmannd raised a seed round.'));
+  assert.ok(FUNDING_RE.test('They raised from Accel.'));
+});
