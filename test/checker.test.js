@@ -271,3 +271,12 @@ test('the stored email records the project it leads with, and leads with it', as
   assert.ok(row.proof.reason && row.proof.subject_style);
   assert.ok(!e.rules.issues.some((i) => i.rule === 'proof'), JSON.stringify(e.rules.issues));
 });
+
+test('the number in an employer name ("360 Digital Transformation") is not an unsupported number', async () => {
+  const { verifyClaims } = await import('../src/pipeline/checker.js');
+  const { loadProfile } = await import('../src/lib/profile.js');
+  const profile = loadProfile();
+  const { claims } = verifyClaims([{ about: 'candidate', kind: 'fact', claim: 'At 360 Digital Transformation he moved Sales Desk onto a production backend.', supported: true,
+    evidence: 'Moved the Sales Desk app to a production backend' }], { profile, sources: new Set() });
+  assert.ok(claims.every((c) => c.verified), JSON.stringify(claims));
+});

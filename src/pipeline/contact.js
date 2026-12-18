@@ -74,11 +74,15 @@ export async function findContact(companyId) {
   const ownPages = pages.filter((p) => normalizeDomain(p.url) === company.domain || /^https:\/\/github\.com\//.test(p.url));
   const orgFromUrl = /github\.com\/([A-Za-z0-9-]+)\/?$/i.exec(company.github_url || '')?.[1] || githubOrgFrom(pages.map((p) => ({ href: p.url })));
   let founders = [];
+  let foundersRead = false;
   try {
     founders = await findFounders({ company, pages: ownPages, posts, researchPeople: brief.people || [], githubOrg: orgFromUrl });
+    foundersRead = true;
   } catch (err) {
     await logEvent(companyId, 'founders_error', { error: err.message });
   }
+  // Derived data: people no longer found (a parser fix, a page change) are removed.
+  if (foundersRead) await query('DELETE FROM company_people WHERE company_id=$1 AND NOT (lower(name) = ANY($2::text[]))', [companyId, founders.map((f) => f.name.toLowerCase())]);
   for (const f of founders) {
     await query(
       `INSERT INTO company_people(company_id, name, role, source_url, github_login, email, email_source_url) VALUES ($1,$2,$3,$4,$5,$6,$7)

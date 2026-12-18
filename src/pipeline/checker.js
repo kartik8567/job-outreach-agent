@@ -259,7 +259,9 @@ export function verifyClaims(rawClaims, { profile, sources, fundingUrl = null, n
     } else {
       const m = c.evidence ? matchEvidence(c.evidence, profile) : null;
       if (!m) { verified = false; why = why || 'quoted evidence is not in profile.json'; } else {
-        const extra = outsideEntry(c.claim, m.units);
+        // Employer names are not claims about numbers ("360 Digital Transformation").
+        const claimText = (profile.experience || []).reduce((t, e) => (e.company ? t.split(e.company).join(' ') : t), String(c.claim || ''));
+        const extra = outsideEntry(claimText, m.units);
         if (extra.length) { verified = false; why = why || `${extra.join(', ')} is not in the resume entry quoted as evidence`; }
       }
     }

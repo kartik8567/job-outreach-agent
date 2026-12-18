@@ -103,3 +103,15 @@ test('a name never runs on into the bio line below it', () => {
   assert.deepEqual(foundersInText(text, { companyName: 'Plutas.ai' }), [{ name: 'Anupam Shrey', role: 'Founder & CEO' }]);
   assert.deepEqual(foundersInText('Founder & CEO Anupam Shrey Architected one of the largest networks'), [{ name: 'Anupam Shrey', role: 'Founder & CEO' }]);
 });
+
+test('testimonials and roles at other companies are not their founders; team cards keep each role with its name', () => {
+  // A customer quote on Curium's home page: "... top 3 in AI search.” Jake Digel, CEO, REV LNG, LLC"
+  assert.deepEqual(foundersInText('put us in the top 3 in AI search.”\n Jake Digel, CEO, REV LNG, LLC \n #3 most-mentioned', { companyName: 'Curium' }), []);
+  assert.deepEqual(foundersInText('the answer.”\n Kamal Hotchandani , Chief Executive Officer, Haute Media Group \n 56%', { companyName: 'Curium' }), []);
+  assert.deepEqual(foundersInText('Arjun Mehta, CTO at Othercorp, says it works.', { companyName: 'Ledgerly' }), []);
+  assert.deepEqual(foundersInText('Arjun Mehta, CEO, Ledgerly', { companyName: 'Ledgerly' }), [{ name: 'Arjun Mehta', role: 'CEO' }]);
+  // Unmannd's team section: name, role, name, role, then "Backed By".
+  const card = 'execution.\n Yeshwanth Reddy\n CEO\n Hemaditya Prasad\n CTO\n Backed By\n #JoinUs';
+  assert.deepEqual(foundersInText(card, { companyName: 'Unmannd' }), [{ name: 'Yeshwanth Reddy', role: 'CEO' }, { name: 'Hemaditya Prasad', role: 'CTO' }]);
+  assert.deepEqual(foundersInText('Founding Engineer Experience (CTO) and a Princeton PhD, Co-founder', { companyName: 'Starloom AI' }), []);
+});

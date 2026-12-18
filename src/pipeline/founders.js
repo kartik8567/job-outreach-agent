@@ -10,7 +10,7 @@ const ROLE_WORD = '(?:[Cc]o-?[Ff]ounder|[Ff]ounder|CEO|CTO|Chief Executive Offic
 const ROLE = `(${ROLE_WORD}(?:\\s*(?:&|and|,|/)\\s*${ROLE_WORD})?)`;
 const NAME = "([A-Z][a-z]{1,20}(?:[ -](?:[A-Z][a-z'’]{1,20}|[A-Z]\\.)){1,2})";
 const PATTERNS = [
-  new RegExp(`${NAME}\\s*(?:,|\\||-|–|\\(|:)\\s*(?:our\\s+|the\\s+)?${ROLE}`, 'g'), // "Riya Sharma, Co-founder & CTO"
+  new RegExp(`${NAME}[ \\t]*(?:,|\\||-|–|\\(|:|\\n)\\s*(?:our\\s+|the\\s+)?${ROLE}`, 'g'), // "Riya Sharma, Co-founder & CTO", or a team card with the role on the next line
   new RegExp(`${ROLE}\\s*(?:,|:|-|–)?\\s*${NAME}`, 'g'), // "Co-founder & CEO: Riya Sharma", "CEO Riya Sharma"
 ];
 const FOUNDED_BY = new RegExp(`[Ff]ounded (?:in \\d{4} )?by ${NAME}(?:(?:,| and) ${NAME})?(?:,? and ${NAME})?`, 'g');
@@ -20,10 +20,19 @@ const NOT_NAME = new Set(['Our', 'The', 'Meet', 'About', 'Team', 'Contact', 'Joi
   'Founders', 'Chief', 'Head', 'Senior', 'Lead', 'We', 'Our Team', 'Former', 'Ex', 'Previously', 'Built', 'Before', 'Today', 'Talk',
   'Email', 'Write', 'Ask', 'Mr', 'Ms', 'Dr', 'Prof', 'Office', 'Product', 'Engineering', 'Leadership', 'Board', 'Advisor', 'Advisors',
   'India', 'Bengaluru', 'Bangalore', 'Delhi', 'Mumbai', 'Gurugram', 'Noida', 'Pune', 'Hyderabad', 'Chennai', 'Series', 'Seed', 'Funding', 'News']);
-const NOT_NAME_WORD = /^(Inc|Labs?|Technologies|Tech|Private|Limited|Ltd|Pvt|AI|Solutions|Systems|Software|Group|Ventures|Capital|Partners|Fund|Studio|Cloud|Platform|Team|Officer|Executive|Technology|Co|Founder|CEO|CTO)$/;
+const NOT_NAME_WORD = /^(Inc|Labs?|Technologies|Tech|Private|Limited|Ltd|Pvt|AI|Solutions|Systems|Software|Group|Ventures|Capital|Partners|Fund|Studio|Cloud|Platform|Team|Officer|Executive|Technology|Co|Founder|CEO|CTO|Founding|Engineer|Engineering|Experience|Backed|By|Ph|PhD|Remote|Worldwide|Equity|Salary|Senior|Staff|Principal|Backend|Frontend|Stack|Developer|Hiring|University|Institute|Princeton|Stanford|Harvard|MIT|IIT)$/;
 
 // Capitalised words that follow a name at the start of a bio line ("Anupam Shrey Architected ...").
 const TRAILING_WORD = /^(Architected|Built|Builds|Leads|Led|Founded|Joined|Previously|Formerly|Former|Holds|Has|Is|Was|Brings|Spent|Scaled|Started|Runs|Ran|Heads|Headed|Worked|Works|Oversees|Drives|Comes|Earlier|Also|An|A|The)$/;
+
+// "CEO, REV LNG" / "CTO at Acme": the role is at another company.
+function worksElsewhere(rest, companyName) {
+  const m = /^\s*(?:,|\bat\b|\bof\b|@)\s*([A-Z][\w&.'’-]*(?:[ ][A-Z][\w&.'’-]*){0,3})/.exec(rest);
+  if (!m) return false;
+  const org = m[1].toLowerCase();
+  const own = String(companyName || '').toLowerCase().replace(/\.(ai|io|com|in|co)$/, '');
+  return !(own && (org.includes(own) || own.includes(org.split(' ')[0])));
+}
 
 export function plausibleName(name, companyName = '') {
   const words = String(name || '').trim().split(/[ -]+/);
@@ -64,8 +73,17 @@ export function foundersInText(text, { companyName = '' } = {}) {
     if (!prev || prev.role.length < r.length) out.set(key, { name: n, role: r });
   };
   const [after, before] = PATTERNS;
-  for (const m of t.matchAll(after)) add(m[1], m[2]);
-  for (const m of t.matchAll(before)) add(m[2], m[1]);
+  // Roles already attached to the name before them (team cards: name, role, name, role) are not read again as
+  // "role, then the next name".
+  const taken = [];
+  for (const m of t.matchAll(after)) {
+    taken.push([m.index, m.index + m[0].length]);
+    // Testimonials and press quotes name people at other companies: "... loved it.” Jake Digel, CEO, REV LNG".
+    if (/[”"]\s*$/.test(t.slice(Math.max(0, m.index - 4), m.index))) continue;
+    if (worksElsewhere(t.slice(m.index + m[0].length, m.index + m[0].length + 80), companyName)) continue;
+    add(m[1], m[2]);
+  }
+  for (const m of t.matchAll(before)) if (!taken.some(([a, b]) => m.index >= a && m.index < b)) add(m[2], m[1]);
   for (const m of t.matchAll(FOUNDED_BY)) for (const n of [m[1], m[2], m[3]]) if (n) add(n, 'Founder');
   return [...out.values()];
 }

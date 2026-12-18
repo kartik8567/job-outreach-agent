@@ -1,9 +1,10 @@
 // Rewrites the first email of the given companies in the current style, replacing the stored unsent version.
 // No Gmail draft is created and nothing is sent.
-//   npm run rewrite -- --companies 8,5,72 [--max-usd 0.03] [--founders] [--out /tmp/rewrite]
+//   npm run rewrite -- --companies 8,5,72 [--max-usd 0.03] [--max-tokens 6000] [--founders] [--out /tmp/rewrite]
 // --founders looks for a founder / CEO / CTO again first: the company's pages already stored by research and its
 // public GitHub org (no model calls). A founder's own published address replaces the contact, with its proof URL;
 // a named founder without one is greeted by name at the current company inbox. Otherwise the contact is kept.
+// --founders-only does just that, with no rewrite and no model call.
 // Model calls are recorded in api_usage. Before each attempt (writer + checker, each capped at MAX_TOKENS output
 // tokens) the script checks that the worst case still fits under --max-usd.
 import fs from 'node:fs';
@@ -18,7 +19,9 @@ import { normalizeDomain } from '../src/lib/domain.js';
 import { signature, loadProfile } from '../src/lib/profile.js';
 import { splitSignature, wordCount } from '../src/pipeline/rules.js';
 
-const MAX_TOKENS = 6000;
+const MAX_TOKENS = Number(process.argv.includes('--max-tokens') ? process.argv[process.argv.indexOf('--max-tokens') + 1] : 6000);
+// Inputs run about 2,000 to 4,000 tokens per call; the worst case assumes 8,000.
+const WORST_INPUT = 8000;
 const args = process.argv.slice(2);
 const arg = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : null; };
 
@@ -30,6 +33,8 @@ async function refreshFounder(companyId) {
   const own = pages.filter((p) => normalizeDomain(p.url) === company.domain || /^https:\/\/github\.com\//.test(p.url));
   const org = /github\.com\/([A-Za-z0-9-]+)\/?$/i.exec(company.github_url || '')?.[1] || githubOrgFrom(pages.map((p) => ({ href: p.url })));
   const people = await findFounders({ company, pages: own, posts, researchPeople: rb?.brief?.people || [], githubOrg: org || null });
+  // Derived data: people no longer found (a parser fix, a page change) are removed.
+  await query('DELETE FROM company_people WHERE company_id=$1 AND NOT (lower(name) = ANY($2::text[]))', [companyId, people.map((f) => f.name.toLowerCase())]);
   for (const f of people) {
     await query(
       `INSERT INTO company_people(company_id, name, role, source_url, github_login, email, email_source_url) VALUES ($1,$2,$3,$4,$5,$6,$7)
@@ -55,6 +60,7 @@ async function refreshFounder(companyId) {
     await query('UPDATE contacts SET contact_type=COALESCE(contact_type, \'company\'), greet_name=$2 WHERE id=$1', [current.id, lead.name]);
     return { github_org: org || null, people: people.map((p) => `${p.name} (${p.role})`), result: `kept ${current.email}, greets ${lead.name} (${lead.role}, ${lead.source_url})` };
   }
+  if (!lead && current?.greet_name) await query('UPDATE contacts SET greet_name=NULL WHERE id=$1', [current.id]);
   return { github_org: org || null, people: people.map((p) => `${p.name} (${p.role})`), result: `kept ${current?.email || 'no contact'}; no founder address published` };
 }
 
@@ -67,8 +73,8 @@ async function main() {
   const { rows: [start] } = await query('SELECT COALESCE(max(id), 0)::bigint AS id FROM api_usage');
   const spent = async () => (await query('SELECT * FROM api_usage WHERE id > $1', [start.id])).rows.reduce((s, r) => s + costUsd(r), 0);
   const settings = await getSettings();
-  const worstAttempt = costUsd({ model: settings.models.writer, input_tokens: 12000, output_tokens: MAX_TOKENS })
-    + costUsd({ model: settings.models.checker, input_tokens: 12000, output_tokens: MAX_TOKENS });
+  const worstAttempt = costUsd({ model: settings.models.writer, input_tokens: WORST_INPUT, output_tokens: MAX_TOKENS })
+    + costUsd({ model: settings.models.checker, input_tokens: WORST_INPUT, output_tokens: MAX_TOKENS });
   const canSpend = async () => (await spent()) + worstAttempt <= maxUsd;
   const sig = signature(loadProfile());
 
@@ -78,7 +84,8 @@ async function main() {
     const r = { company_id: id, old_subject: old?.subject || null, old_gmail_draft_id: old?.gmail_draft_id || null };
     try {
       if (old && (old.status !== 'ready' || old.send_state)) throw new Error(`email ${old.id} is ${old.status}${old.send_state ? `/${old.send_state}` : ''}; not rewritten`);
-      if (args.includes('--founders')) r.founder = await refreshFounder(id);
+      if (args.includes('--founders') || args.includes('--founders-only')) r.founder = await refreshFounder(id);
+      if (args.includes('--founders-only')) { results.push(r); continue; }
       const e = await writeEmail(id, { force: true, maxTokens: MAX_TOKENS, canSpend });
       const { rows: [co] } = await query('SELECT name, track FROM companies WHERE id=$1', [id]);
       const { rows: [c] } = await query('SELECT * FROM contacts WHERE company_id=$1 AND is_primary', [id]);
