@@ -1,8 +1,10 @@
 // Deterministic writing rules, checked in code on every email (whatever model wrote it).
 // Pure functions, no I/O: easy to test.
 
-export const BODY_MIN_WORDS = 90;
+export const BODY_MIN_WORDS = 100;
 export const BODY_MAX_WORDS = 140;
+// Subjects stay short: curiosity or a specific compliment, under 7 words.
+export const SUBJECT_MAX_WORDS = 6;
 // Sentences that open with "I": more than this reads like a list of claims about himself.
 export const MAX_I_SENTENCES = 3;
 // The whole message (signature included) may carry one link: his GitHub or portfolio.
@@ -21,8 +23,18 @@ export const BANNED = [
   'robust solutions', 'spearheaded', 'esteemed', 'kindly do the needful', 'please find attached my resume',
   'i would be a great fit', 'perfect fit', 'look no further', 'as an ai',
   'i am excited to', 'i\'m excited to', 'i am so excited to', 'i\'m so excited to', 'i am thrilled to', 'i\'m thrilled to',
-  'passionate about', 'i came across', 'came across your', 'reach out', 'reaching out', 'i wanted to', 'innovative',
+  'passionate about', 'excited', 'i came across', 'came across your', 'reach out', 'reaching out', 'i wanted to', 'innovative',
 ];
+
+// Typed like a person: at least one contraction (I'm, I'd, it's ...).
+export const CONTRACTION_RE = /\b(i'm|i'd|i've|i'll|it's|that's|you're|we're|they're|you've|don't|doesn't|can't|isn't|aren't|there's|here's|let's|what's|who's|didn't|wasn't|won't|couldn't|wouldn't)\b/i;
+// A gap idea is an idea or a question, never a verdict on their product.
+export const CRITICISM_RE = /\b(you lack|lacks|lacking|is missing|are missing|you don'?t have|you do not have|doesn'?t support|does not support|you should|you need to|falls? short|you forgot|you haven'?t)\b/i;
+// "A, B and C" with short items: fine once, a pattern when it shows up in paragraph after paragraph.
+const TRIPLET_RE = /\b[\w.+#-]+(?: [\w.+#-]+){0,2}, [\w.+#-]+(?: [\w.+#-]+){0,2},? (?:and|or) [\w.+#-]+/i;
+export function tripletParagraphs(text) {
+  return String(text || '').split(/\n\s*\n/).filter((p) => TRIPLET_RE.test(p.replace(/\([^)]*\)/g, ''))).length;
+}
 
 // Funding news is only how a startup was found. The email itself never mentions money, rounds or investors.
 // "raised an early alert" is not funding: a raise counts only with money, a round or investors after it.
@@ -152,9 +164,12 @@ export function wordCount(text) {
 }
 
 // The signature is appended by code, so the word limits apply to what the model wrote.
+// The email as written (greeting to sign-off), plus a P.S. line that follows the signature.
 export function splitSignature(body, signature) {
   const i = signature ? body.lastIndexOf(signature) : -1;
-  return i >= 0 ? body.slice(0, i).trimEnd() : body;
+  if (i < 0) return body;
+  const ps = body.slice(i + signature.length).trim();
+  return `${body.slice(0, i).trimEnd()}${/^p\.s\./i.test(ps) ? `\n\n${ps}` : ''}`;
 }
 
 // A funded-track email (no job post) must not claim that a posting exists.
@@ -206,6 +221,18 @@ export function checkRules({ subject, body, signature, kind = 'initial', track =
 
   if (recent?.length && kind === 'initial') issues.push(...repeatIssues({ subject, text }, recent, names));
 
+  if (kind === 'initial') {
+    const plain = text.replace(/’/g, "'");
+    if (!CONTRACTION_RE.test(plain)) issues.push({ rule: 'contractions', detail: 'No contractions; write the way people type ("I\'m", "I\'d", "it\'s")' });
+    const crit = CRITICISM_RE.exec(plain);
+    if (crit) issues.push({ rule: 'tone', detail: `Reads as criticism ("${crit[0]}"); offer the idea as a suggestion or a question` });
+    if (tripletParagraphs(text) >= 2) issues.push({ rule: 'lists', detail: 'Several paragraphs stack "X, Y and Z" lists; keep at most one' });
+    const body = sentences(text.split('\n').filter((l) => !/^\s*(hi|hello|hey|dear)\b.*,\s*$/i.test(l) && !/^\s*(thanks|thank you|best|regards|cheers)\b/i.test(l)).join('\n'))
+      .filter((x) => !/resume is attached/i.test(x));
+    if (body.length && !body.some((x) => wordCount(x) <= 9)) issues.push({ rule: 'punchy', detail: 'Add one short sentence (9 words or fewer) so it does not read as one long block' });
+    if (!/15[- ]minute/i.test(text)) issues.push({ rule: 'ask', detail: 'Ask for a 15-minute call' });
+  }
+
   if (track === 'funded' && kind === 'initial') {
     const m = JOB_POST_CLAIM.exec(`${subject}\n${text}`);
     if (m) issues.push({ rule: 'no_job_post', detail: `Funded-startup email must not claim a job posting exists ("${m[0]}")` });
@@ -219,6 +246,7 @@ export function checkRules({ subject, body, signature, kind = 'initial', track =
   for (const c of CLICKBAIT) if (s.toLowerCase().includes(c)) issues.push({ rule: 'subject', detail: `Subject reads as clickbait ("${c}")` });
   if (kind === 'initial' && /\b(application for|applying for)\b/i.test(s)) issues.push({ rule: 'subject', detail: 'Subject reads like a form ("Application for")' });
   if (kind === 'initial' && /opportunit/i.test(s)) issues.push({ rule: 'subject', detail: 'Subject says "opportunity"; name what you want to talk about instead' });
+  if (kind === 'initial' && wordCount(s) > SUBJECT_MAX_WORDS) issues.push({ rule: 'subject', detail: `Subject has ${wordCount(s)} words; keep it under 7` });
   if (kind === 'initial' && /:/.test(s)) issues.push({ rule: 'subject', detail: 'Subject has a colon, which reads like a template' });
   if (kind === 'initial' && SUBJECT_TEMPLATE_RE.test(s)) issues.push({ rule: 'subject', detail: 'Subject uses the "Your X and a Y I built" template; write a different kind of subject' });
   if (EMOJI_RE.test(s)) issues.push({ rule: 'subject', detail: 'Subject has an emoji' });

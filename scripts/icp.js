@@ -46,6 +46,8 @@ async function main() {
     fail: scored.filter((r) => !r.pass).length,
     failReasons: Object.entries(reasons).sort((a, b) => b[1] - a[1]),
     skippedNow: scored.filter((r) => r.action === 'skipped'),
+    restored: scored.filter((r) => r.action === 'restored').map((r) => ({ id: r.id, name: r.name, score: r.score, was: r.stage })),
+    websiteReset: scored.filter((r) => r.action === 'website_reset').map((r) => ({ id: r.id, name: r.name, reason: r.reason })),
     flaggedAtEmailStage: scored.filter((r) => r.action === 'flagged'),
     results,
     calls: used.map((u) => ({ stage: u.stage, company_id: u.company_id, input: u.input_tokens, output: u.output_tokens, searches: u.web_searches })),

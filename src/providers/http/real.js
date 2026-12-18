@@ -66,6 +66,23 @@ async function robotsFor(u) {
   return rules;
 }
 
+// For documented JSON APIs that take a POST (Jooble). The URL is never put in an error (it can hold an API key).
+async function rawPostJson(url, body, { timeoutMs = 30_000, maxBytes = 10_000_000 } = {}) {
+  const u = assertPublicUrl(url);
+  await waitTurn(u.host, config.limits.perDomainDelayMs);
+  const res = await fetch(u, {
+    method: 'POST',
+    headers: { 'user-agent': config.userAgent, accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    redirect: 'follow',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await res.text();
+  if (text.length > maxBytes) throw new Error(`POST ${u.host}: response too large`);
+  if (res.status !== 200) throw new Error(`POST ${u.host} -> ${res.status}`);
+  try { return JSON.parse(text); } catch (err) { throw new Error(`POST ${u.host}: invalid JSON (${err.message.slice(0, 80)})`); }
+}
+
 export const realHttp = {
   name: 'real',
   // For pages on company sites: robots.txt checked first.
@@ -86,6 +103,9 @@ export const realHttp = {
   // For documented public JSON APIs (ATS job boards, HN Algolia).
   // Large boards (Paytm's Lever board is several MB with full descriptions) get a bigger cap and a longer
   // timeout; a response that is still cut off fails cleanly for that one board instead of a JSON parse error.
+  async postJson(url, body, opts) {
+    return rawPostJson(url, body, opts);
+  },
   async getJson(url, { maxBytes = 25_000_000, timeoutMs = 60_000 } = {}) {
     const r = await rawGet(url, { accept: 'application/json', maxBytes, timeoutMs });
     if (r.status !== 200) throw new Error(`GET ${url} -> ${r.status}`);

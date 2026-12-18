@@ -136,22 +136,31 @@ export function createMockLlm() {
         `What stood out to me is how ${company.name} ${what}.`,
       ];
       const opener = openers.find((o) => !repeatIssues({ subject: '', text: `${greeting}\n\n${o}` }, input.recent || [], [company.name]).length) || openers[0];
-      const why = 'It is the kind of product that genuinely excites me.';
-      const p2a = a.employer ? `At ${a.employer} I ${lcFirst(firstSentence(a.text)).replace(/\.$/, '')}.` : `One project I built: ${lcFirst(firstSentence(a.text)).replace(/\.$/, '')}.`;
+      // Hook, appreciation, problem -> his proof with its number, optional 30-day plan, the ask, optional P.S.
+      const why = "That's hard to get right, and it shows.";
+      const praise = ' Small details like that are why people stick with a product.';
+      const p2a = a.employer ? `At ${a.employer} I ${lcFirst(firstSentence(a.text)).replace(/\.$/, '').replace(/^also /i, '')}.` : `I built something close: ${lcFirst(firstSentence(a.text)).replace(/\.$/, '')}.`;
       const p2b = b ? ` I also ${lcFirst(firstSentence(b.text)).replace(/\.$/, '')}.` : '';
-      const ask = `I'd love to be part of what you're building. Would you give me a chance, maybe over a 15-minute call? My resume is attached.`;
-      const extra = ' Seeing that work up close would genuinely teach me a lot.';
-      const make = (two, pad) => `${greeting}\n\n${opener} ${why}${pad ? extra : ''}\n\n${p2a}${two ? p2b : ''}\n\n${ask}\n\nThanks,`;
+      // The problem follows the angle chosen in code: a question to them, or a pattern teams like theirs usually hit.
+      const lead = input.angle === 'gap'
+        ? 'Do you already track when that changes between runs?'
+        : 'Teams building this usually hit messy data and slow pipelines as usage grows.';
+      const plan = input.plan ? '\n\nIn my first 30 days I\'d pick one slow or manual step and turn it into a clean, tested service.' : '';
+      const ask = `I'd love to be part of the team. Could we do a 15-minute call this week? My resume is attached.`;
+      const ps = !input.ps ? '' : input.plan ? '\nP.S. Happy to sketch that first piece before we talk.' : '\nP.S. I have one small idea for that flow and would love to show it on the call.';
+      const make = (two, pad) => `${greeting}\n\n${opener} ${why}${pad ? praise : ''}\n\n${lead} ${p2a}${two ? p2b : ''}${plan}\n\n${ask}\n\nThanks,${ps}`;
+      const n = (x) => wordCount(x) - 1;
       let body = make(true, false);
-      if (wordCount(body) - 1 > BODY_MAX_WORDS) body = make(false, false);
-      if (wordCount(body) - 1 < BODY_MIN_WORDS) body = make(!!b && wordCount(make(true, true)) - 1 <= BODY_MAX_WORDS, true);
+      if (n(body) > BODY_MAX_WORDS) body = make(false, false);
+      if (n(body) < BODY_MIN_WORDS) body = make(!!b && n(make(true, true)) <= BODY_MAX_WORDS, true);
+      if (n(body) > BODY_MAX_WORDS) body = make(false, true);
       const launched = recent?.text.match(/(?:launched|shipped|released|opened|announced|started|added) ([^,.]+?)(?: for | to | on | with |[,.]|$)/);
       const topic = launched && /^[A-Z]/.test(launched[1]) ? launched[1].split(' ').slice(0, 4).join(' ') : company.name;
       // Subjects in the style the writer was given first, then the other styles.
       const mine = input.proof?.primary ? String(a.text).split(/[,.:(]/)[0].split(' ').slice(0, 4).join(' ').toLowerCase() : 'a pipeline';
       const pools = {
-        question: [`How did you build ${topic}?`, `What is next for ${topic}?`, `Room for one more engineer on ${topic}?`],
-        statement: [`${topic} looks carefully built`, `Thoughts on ${topic}`, `Building ${topic} with your team`],
+        question: [`How did you build ${topic}?`, `What's next for ${topic}?`, `Room for one more on ${topic}?`],
+        statement: [`${topic} is really well built`, `Thoughts on ${topic}`, `The care in ${topic} shows`],
         short: [`loved reading about ${topic}`, `${topic} caught my eye`, `really liked ${topic}`],
         pairing: [`${topic} + ${mine}`],
       };
@@ -185,6 +194,11 @@ export function createMockLlm() {
       const claims = [];
       for (const s of sentences(body.split('\n').filter((l) => !/^(hi|hello|thanks)\b/i.test(l.trim())).join(' '))) {
         if (/15-minute call|resume is attached|join your|consider me|kind of product i like|part of what you|give me a chance/i.test(s)) continue;
+        // Ideas and questions to them, and the angle's offer, are opinions (not judged).
+        if (/\?$|^one thought|^if not\b|part of the team|software side|i'd love to help|got me\b|usually hit|first 30 days|^p\.s\.|hard to get right|small details like that|happy to sketch|one small idea/i.test(s)) {
+          claims.push({ claim: s, kind: 'opinion', about: /^(do you|one thought)/i.test(s) ? 'company' : 'candidate', source_url: null, evidence: null, supported: true, note: null });
+          continue;
+        }
         // A self-assessment, listed the way a sloppy checker might (unsupported); code must not let it flag the email.
         if (/taught me to care|genuinely|excites me/i.test(s)) {
           claims.push({ claim: s, kind: 'opinion', about: 'candidate', source_url: null, evidence: null, supported: false, note: 'self-assessment, not in the resume' });

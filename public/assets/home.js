@@ -1,5 +1,5 @@
 // Today: run status, what needs Kartik, then the pipeline board.
-import { el, icon, api, header, modeChips, statusPill, statusDot, badge, statusColor, trackPill, toast, act, confirmDialog, formDialog, skeleton, emptyState, pageHeader, usd, inr, fmtTime, rel, withBusy, meter, revealOnce } from './app.js?v=20261218h';
+import { el, icon, api, header, modeChips, statusPill, statusDot, badge, statusColor, trackPill, toast, act, confirmDialog, formDialog, skeleton, emptyState, pageHeader, usd, inr, fmtTime, rel, withBusy, meter, revealOnce } from './app.js?v=20261218i';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -53,8 +53,8 @@ function statTiles(h) {
     el('div', { class: 'text-secondary', text: g.connected
       ? (h.mode === 'mock' ? 'Demo mailbox: drafts stay inside the app' : daysLeft != null ? `Reconnect in ${Math.max(0, daysLeft)} day${daysLeft === 1 ? '' : 's'} (Google testing mode)` : 'Drafts go to your Gmail')
       : 'Emails download as .eml until you connect' }),
-    h.send ? el('div', { class: 'small mt-2' }, `Sent today: ${h.send.sentToday} of ${h.send.cap}`, h.send.queued ? `, ${h.send.queued} queued` : '',
-      el('span', { class: 'text-secondary', text: h.send.ownerCap == null ? ` (warm-up week ${h.send.week})` : ' (your limit)' }),
+    h.send ? el('div', { class: 'small mt-2' }, `${h.send.sentToday} of ${h.send.cap} sent today`, h.send.queued ? `, ${h.send.queued} queued` : '',
+      el('span', { class: 'text-secondary', text: h.send.warmup && h.send.cap === h.send.warmupCap ? ` (warm-up week ${h.send.week})` : '' }),
       meter(h.send.sentToday, h.send.cap, { title: 'Emails sent today against the send limit' })) : null,
     el('div', { class: 'kpi-foot' },
       g.connected ? statusDot('green', 'Connected') : el('a', { class: 'btn btn-sm', href: '/settings#gmail' }, icon('mail'), 'Connect Gmail'),
@@ -180,7 +180,8 @@ function render(h) {
       subtitle: n ? `${n} thing${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} you` : 'All caught up',
       actions: [
         el('button', { type: 'button', class: 'btn', onclick: addCompany }, icon('plus'), 'Add company'),
-        el('button', { type: 'button', class: 'btn btn-primary', onclick: (e) => runNow(e.currentTarget) }, icon('play'), 'Run now')],
+        el('button', { type: 'button', class: h.review?.queue ? 'btn' : 'btn btn-primary', onclick: (e) => runNow(e.currentTarget) }, icon('play'), 'Run now'),
+        h.review?.queue ? el('a', { class: 'btn btn-primary', href: '/review' }, icon('eye'), `Review queue (${h.review.queue})`) : null].filter(Boolean),
     }),
     h.send?.paused ? el('div', { class: 'alert alert-danger', role: 'alert' }, icon('alert', 'icon alert-icon'),
       el('h4', { class: 'alert-heading', text: 'Sending is paused' }),

@@ -33,6 +33,13 @@ export function createMockHttp(extra = {}) {
       if (!hit) throw new Error(`GET ${url} -> 404 (mock)`);
       return typeof hit.body === 'string' ? hit.body : JSON.stringify(hit.body);
     },
+    // POST APIs: a fixture keyed "POST <url> <location>" (or "POST <url>") answers; otherwise 404.
+    async postJson(url, body = {}) {
+      calls.push(`POST ${url}`);
+      const hit = table[`POST ${url} ${body.location || ''}`.trim()] ?? table[`POST ${url}`] ?? null;
+      if (!hit) throw new Error('POST -> 404 (mock)');
+      return typeof hit.body === 'string' ? JSON.parse(hit.body) : hit.body;
+    },
     async getJson(url) {
       calls.push(url);
       const hit = find(url);

@@ -61,6 +61,8 @@ test('auto-skip reasons: staffing, IT services, training, non-software, hardware
   assert.match(kara.skip.reason, /hardware \/ materials/);
   assert.equal(S('GitLab', 'GitLab', 'The DevSecOps platform. Software.').skip.category, 'big_company');
   assert.equal(S('Acme Robotics Software', 'Acme', 'Acme builds software.', { funding: { title: 'Acme reportedly raises $5M' } }).skip.category, 'rumour');
+  // A dessert brand whose site mentions one generic tech word is still not a software business (Creme Castle).
+  assert.equal(S('Creme Castle', 'Creme Castle | Desserts', 'Order desserts and cakes online from our cloud kitchen. Dessert boxes, fashion-inspired cakes, dairy-free desserts.').skip?.category, 'non_software');
   // A software company that merely mentions a hardware word is not skipped.
   assert.equal(S('Ledgerly', 'Ledgerly | Invoice software platform', 'Ledgerly is a SaaS platform with APIs for billing teams at manufacturing companies.').skip, null);
 });
@@ -120,10 +122,15 @@ test('likely domains: a parked / for-sale page is rejected, a page that names th
   const http = createMockHttp({ 'https://lawvek.com': page('lawvek.com is for sale', 'Buy this domain.') });
   const parked = await checkSite(http, 'https://lawvek.com', 'Lawvek');
   assert.ok(parked.parked);
-  const id = await company({ name: 'Lawvek', stage: 'domain_unverified' });
-  const { found, tried } = await resolveWebsite({ id, name: 'Lawvek' });
+  const funding = { title: 'Lawvek raises $550K pre-seed to build contract review tools for legal teams' };
+  const id = await company({ name: 'Lawvek', stage: 'domain_unverified', funding });
+  const { found, tried } = await resolveWebsite({ id, name: 'Lawvek', funding });
   assert.equal(found.domain, 'lawvek.tech');
   assert.ok(tried.some((t) => /likely domains/.test(t)));
+  // A namesake abroad with nothing linking it to the headline is not taken.
+  useMocks({ http: createMockHttp({ 'https://vedanova.com': page('VedaNova | Freelance CTO in Vorarlberg', '<p>VedaNova: cloud architecture consulting in Austria. VedaNova.</p>') }) });
+  const v = await company({ name: 'VedaNova', stage: 'domain_unverified', funding: { title: 'VedaNova Raises $200,000 in Pre-Seed Funding' } });
+  assert.equal((await resolveWebsite({ id: v, name: 'VedaNova', funding: { title: 'VedaNova Raises $200,000 in Pre-Seed Funding' } })).found, null);
   assert.equal(siteNameMatches('The Healthy Binge', { title: 'Healthy Binge | Snacks' }), 'title');
   assert.equal(siteNameMatches('Kara', { title: 'Welcome', text: 'Karaoke nights every Friday.' }), null);
 });
@@ -274,4 +281,16 @@ test('a stored fact check is re-verified in code: the old "360" employer flag cl
   assert.ok(out.claims[0].verified);
   assert.equal(out.issues.length, 1);
   assert.match(out.issues[0].detail, /workers/);
+});
+
+test('a found company whose stored domain is parked goes back to "needs website" instead of being skipped', async () => {
+  await saveSettings({ icpThreshold: 65 });
+  useMocks({ http: createMockHttp({ 'https://soketai.example': page('soketai.example for sale | Spaceship.com', 'Buy this domain. Make an offer on this domain.') }) });
+  const id = await company({ name: 'Soket AI', domain: 'soketai.example', funding: { title: 'Soket AI raises $27 mn seed funding' } });
+  const r = await screenCompany(id);
+  assert.equal(r.action, 'website_reset');
+  const { rows: [c] } = await query('SELECT stage, domain, icp FROM companies WHERE id=$1', [id]);
+  assert.equal(c.stage, 'domain_unverified');
+  assert.equal(c.domain, null);
+  assert.equal(c.icp.website.rejected, 'soketai.example');
 });

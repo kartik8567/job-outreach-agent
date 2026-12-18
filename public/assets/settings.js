@@ -1,5 +1,5 @@
 // Settings: Gmail, schedule and limits, targets, models and budget, resume, do-not-contact list.
-import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, pageHeader, badge, statusDot, usd, inr, fmtDate, meter, revealOnce } from './app.js?v=20261218h';
+import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, pageHeader, badge, statusDot, usd, inr, fmtDate, meter, revealOnce } from './app.js?v=20261218i';
 
 const chips = header('settings');
 const main = document.getElementById('main');
@@ -130,15 +130,16 @@ function scheduleSection() {
     mixNote] });
 }
 
-// Sending: warm-up cap, the gap between sends, and the bounce pause.
+// Sending: the daily cap (25 by default), the optional warm-up, the gap between sends, and the bounce pause.
 function sendingSection() {
   const st = D.send || {};
   const form = el('form', { novalidate: true });
-  const cap = el('input', { type: 'number', min: 0, max: st.hardMax || 15, step: 1, value: st.ownerCap ?? '', placeholder: 'Warm-up', inputmode: 'numeric' });
+  const cap = el('input', { type: 'number', min: 0, max: st.hardMax || 25, step: 1, value: st.ownerCap ?? '', placeholder: String(st.defaultCap || 25), inputmode: 'numeric' });
+  const warm = el('input', { class: 'form-check-input', type: 'checkbox', role: 'switch', id: 'sendWarmup', checked: st.warmup || null });
   const btn = saveBtn();
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    saveGroup(btn, { sendCapPerDay: cap.value === '' ? null : Number(cap.value) }, form, 'Send limit saved').then(load);
+    saveGroup(btn, { sendCapPerDay: cap.value === '' ? null : Number(cap.value), sendWarmup: warm.checked }, form, 'Send limit saved').then(load);
   });
   const steps = (st.warmupSteps || [5, 10, 15]).map((n, i) => `week ${i + 1}${i === (st.warmupSteps || []).length - 1 ? '+' : ''}: ${n}`).join(', ');
   const body = [];
@@ -148,9 +149,13 @@ function sendingSection() {
   }
   body.push(el('dl', { class: 'kv' },
     el('dt', { text: 'Today' }), el('dd', {}, `${st.sentToday ?? 0} of ${st.cap ?? 0} sent`, st.queued ? `, ${st.queued} queued` : '', ' ', meter(st.sentToday || 0, st.cap || 0, { title: 'Sent today vs limit' })),
-    el('dt', { text: 'Warm-up' }), el('dd', {}, st.firstSentAt ? `Week ${st.week} since your first send (${fmtDate(st.firstSentAt)}). ` : 'No email sent yet: week 1 starts with your first send. ', el('span', { class: 'text-secondary', text: steps })),
+    el('dt', { text: 'Warm-up' }), el('dd', {}, st.warmup
+      ? [st.firstSentAt ? `On. Week ${st.week} since your first send (${fmtDate(st.firstSentAt)}). ` : 'On. Week 1 starts with your first send. ', el('span', { class: 'text-secondary', text: steps })]
+      : 'Off: the daily limit applies from day one.'),
     el('dt', { text: 'Spacing' }), el('dd', { text: `At least ${st.gapMinutes ?? 4} minutes between sends. A Send pressed sooner is queued and goes out at its slot.` })));
-  body.push(grid(field('Your daily limit', cap, { id: 'sendCapPerDay', help: `Leave empty for the warm-up schedule. You can set a lower number; up to ${st.hardMax || 15} here.` })));
+  body.push(grid(field('Your daily limit', cap, { id: 'sendCapPerDay', help: `Leave empty for the default of ${st.defaultCap || 25}. Up to ${st.hardMax || 25} a day.` })));
+  body.push(el('label', { class: 'form-check form-switch mt-3 mb-1', for: 'sendWarmup' }, warm, el('span', { class: 'form-check-label fw-medium', text: 'Warm-up schedule' })),
+    el('div', { class: 'form-hint', text: `Optional. When on, a new Gmail account sends at most ${steps} until the schedule ends, then your daily limit.` }));
   return section('sending', 'Sending', { form, footer: [btn], intro: 'Each email is sent only when you press Send on its review screen, after a confirm that names the recipient. Plain text plus your resume, one recipient, no tracking.', body });
 }
 
@@ -238,7 +243,10 @@ function alertsSection() {
     intro: 'The agent reads alert emails from these portals in your Gmail (last 3 days, read-only: never moved, labelled or deleted) and adds matching jobs. Links in them are kept as "Apply" links and never opened.',
     body: [status, el('div', { class: 'row g-3' }, boxes),
       el('div', { class: 'hr-text hr-text-start' }, 'Set up alerts'),
-      el('ol', { class: 'small text-secondary mb-0 ps-3' }, (D.alertsHelp || []).map((t) => el('li', { text: t })))] });
+      el('ol', { class: 'small text-secondary mb-0 ps-3' }, (D.alertsHelp || []).map((t) => el('li', { text: t }))),
+      el('div', { class: 'hr-text hr-text-start' }, 'Job search APIs'),
+      el('ul', { class: 'list-unstyled small mb-0' }, Object.values(D.jobApis || {}).map((a) => el('li', { class: 'd-flex align-items-center gap-2 mb-1' },
+        a.on ? badge('green', 'On', { iconName: 'check' }) : badge('secondary', 'Off', { iconName: 'key' }), el('span', { text: a.note }))))] });
 }
 
 function targetsSection() {

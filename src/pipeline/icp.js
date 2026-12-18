@@ -74,10 +74,12 @@ function roundOf(c, text) {
   return r.replace('pre seed', 'pre-seed');
 }
 
-const HEADCOUNT = /\b(?:team of|over|more than)?\s*(\d[\d,]*)\s*\+?\s*(?:employees|people|team members|member team|strong team|engineers|staff)\b/i;
-const BIG_HEADCOUNT = /\b(\d{1,3}(?:,\d{3})+|\d{4,})\s*\+?\s*(?:employees|people|team members|staff)\b/i;
+// Headcount only from wording about their own team ("used by 50,000 people" is customers, not staff).
+const HEADCOUNT = /\b(?:team of\s*(\d[\d,]*)\s*\+?|(\d[\d,]*)\s*\+?\s*(?:employees|team members|member team|strong team|engineers on (?:the|our) team|staff))\b/i;
+const BIG_HEADCOUNT = /\b(\d{1,3}(?:,\d{3})+|\d{4,})\s*\+?\s*(?:employees|team members|staff)\b/i;
 const FOUNDED = /\b(?:founded|established|started|incorporated|since|est\.)\s*(?:in\s*)?((?:19|20)\d\d)\b/i;
-const LISTED = /\b(listed on (the )?(nse|bse|nasdaq|nyse)|nasdaq:\s*[a-z]+|nyse:\s*[a-z]+|publicly traded|public company)\b/i;
+// Only the company describing itself as listed: "public companies trust us" on a startup's site must not count.
+const LISTED = /\b(listed on (the )?(nse|bse|nasdaq|nyse)|nasdaq:\s*[a-z]+|nyse:\s*[a-z]+|(?:is|are|we're) (?:a )?publicly (?:traded|listed))\b/i;
 const INDIA = /\b(india|indian|mumbai|pune|hyderabad|chennai|kolkata|ahmedabad|jaipur|kochi|chandigarh|indore|coimbatore|bhubaneswar|remote[^.\n]{0,15}india)\b/i;
 const REMOTE = /\b(remote|work from anywhere|distributed team|fully distributed)\b/i;
 const INDIAN_FEEDS = /^funding:(inc42|yourstory|google news)$/i;
@@ -121,6 +123,8 @@ export function scoreIcp(input, { rules: rawRules, threshold = 65 } = {}) {
 
   // ---- Builds software (20)
   const swStrong = hits(rules.software, strongText);
+  // An AI-named company or an .ai / .io / .app / .dev domain counts as one strong software signal.
+  if (/\.(ai|io|app|dev)$/i.test(c.domain || '') || /\b(ai|\.ai)$/i.test(String(c.name || '').trim())) swStrong.push(`${/\.(ai|io|app|dev)$/i.test(c.domain || '') ? c.domain.split('.').pop() : 'ai'} name`);
   const swBody = hits(rules.software, bodyText).filter((x) => !swStrong.includes(x));
   const swHits = [...swStrong, ...swBody];
   const swRaw = swStrong.length * 2 + swBody.length;
@@ -140,7 +144,8 @@ export function scoreIcp(input, { rules: rawRules, threshold = 65 } = {}) {
   else if (founded) add('stage', 0, `Founded ${founded}, before 2015`);
   else add('stage', 2, null);
   const big = BIG_HEADCOUNT.exec(siteText);
-  const hc = Number(String(HEADCOUNT.exec(siteText)?.[1] || '').replace(/,/g, ''));
+  const hm = HEADCOUNT.exec(siteText);
+  const hc = Number(String(hm?.[1] || hm?.[2] || '').replace(/,/g, ''));
   if (big) add('stage', 0, `${big[1]}+ people: not a small startup`);
   else if (hc >= 5 && hc <= 500) add('stage', 5, `About ${hc} people`);
   else if (hc > 500) add('stage', 0, `About ${hc} people`);
@@ -216,6 +221,10 @@ function skipReason({ c, rules, strongText, bodyText, headline, siteText, swStro
     if (!h.hit) continue;
     const words = [...h.strong, ...h.body].slice(0, 3).join(', ');
     if (!softwareStrong && swBody.length < 4) return { category, reason: `Looks like ${label} (${words})` };
+    // Two or more category words in the title/description against a single generic software word: not software.
+    if (h.strong.length >= 2 && swStrong.length <= 1 && !softwareSolid) return { category, reason: `Looks like ${label} (${words})` };
+    // Three or more category words against one or two generic software words ("cloud", "app"): not software.
+    if (h.strong.length + h.body.length >= 3 && swStrong.length + swBody.length <= 2 && !softwareSolid) return { category, reason: `Looks like ${label} (${words})` };
     if (!softwareSolid) return { doubt: { category, reason: `Possibly ${label} (${words}), but it also mentions software` } };
   }
   return {};
@@ -356,6 +365,19 @@ export async function screenCompany(companyId, { apply = true, useModel = true, 
   await query('UPDATE companies SET icp=$2, icp_score=$3, icp_checked_at=now() WHERE id=$1', [companyId, JSON.stringify(stored), result.total]);
   await logEvent(companyId, 'icp', { score: result.total, pass: result.pass, skip: result.skip?.reason || null });
   let action = 'scored';
+  // A parked / for-sale page, or a page that never names the company, means the domain itself is wrong (an old
+  // guess): before research the company goes back to "needs website" instead of being skipped for a low score.
+  const wrongSite = input.site && (input.site.parked || (input.site.reachable && !input.site.named && !input.site.blocked));
+  if (apply && wrongSite && !result.skip && input.stage === 'found') {
+    const { clearCompanyDomain } = await import('./domains.js');
+    const why = input.site.parked ? `${input.domain} is parked or for sale` : `${input.domain} does not name ${input.name}`;
+    if (await clearCompanyDomain(companyId, why)) return { ...stored, action: 'website_reset', reason: why, stage: input.stage };
+  }
+  // Skipped earlier by the ICP and passing now (the rules improved): back to where it was.
+  if (apply && result.pass && input.stage === 'skipped' && prev?.icp?.skipped_by_icp) {
+    const stage = await restoreStage(companyId);
+    return { ...stored, action: 'restored', stage, was: 'skipped' };
+  }
   if (apply && !result.pass && !input.override && PRE_EMAIL.includes(input.stage)) {
     await skipByIcp(companyId, failReason(result));
     action = 'skipped';
@@ -368,6 +390,19 @@ export function failReason(result) {
   const weakest = [...result.parts].sort((a, b) => a.points / a.max - b.points / b.max).slice(0, 2)
     .map((p) => `${p.label.toLowerCase()} ${p.points}/${p.max}`);
   return `ICP score ${result.total} is below ${result.threshold} (weakest: ${weakest.join(', ')})`;
+}
+
+// The stage a company had before an automatic ICP skip, rebuilt from its data.
+export async function restoreStage(companyId) {
+  const { rows: [c] } = await query('SELECT domain FROM companies WHERE id=$1', [companyId]);
+  const { rows: [e] } = await query(`SELECT status FROM emails WHERE company_id=$1 AND kind='initial'`, [companyId]);
+  const { rows: [b] } = await query('SELECT 1 AS x FROM research_briefs WHERE company_id=$1', [companyId]);
+  const { rows: [k] } = await query('SELECT 1 AS x FROM contacts WHERE company_id=$1 AND is_primary', [companyId]);
+  const stage = e ? { ready: 'email_ready', drafted: 'drafted', sent: 'sent', replied: 'replied' }[e.status]
+    : !c.domain ? 'domain_unverified' : b ? (k ? 'contact_found' : 'no_contact') : 'found';
+  await query(`UPDATE companies SET icp = icp - 'skipped_by_icp' - 'skip_reason' WHERE id=$1`, [companyId]);
+  await setStage(companyId, stage, { by: 'icp', action: 'restore', reason: 'passes the ICP now' });
+  return stage;
 }
 
 export async function skipByIcp(companyId, reason) {

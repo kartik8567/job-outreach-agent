@@ -8,9 +8,9 @@ import { signature, loadProfile } from '../src/lib/profile.js';
 const sig = signature(loadProfile());
 const filler = (n) => Array.from({ length: n }, (_, i) => `word${i}`).join(' ');
 const body = (text) => assembleBody(text, sig).body;
-const good = `Hi Ledgerly team,\n\n${filler(110)}.\n\nThanks,`;
+const good = `Hi Ledgerly team,\n\nAutoMatch reconciling UPI payments against open invoices in real time is a genuinely useful thing to get right, because small shops can't wait for a month-end report to know who paid. The partial-payment case got me.\n\nIf you need someone on the software side, I'd love to help with the backend around it. At my last internship I built a lead pipeline that removed duplicate records and rebuilt the daily call list every 15 minutes, so messy records that need matching are familiar work for me. It's the part of backend work I enjoy most.\n\nI'd really like to be part of the team. Could we do a 15-minute call this week? My resume is attached.\n\nThanks,`;
 
-test('a clean 110-word body passes', () => {
+test('a clean body in the house style passes', () => {
   const r = checkRules({ subject: 'How does AutoMatch handle partial payments?', body: body(good), signature: sig });
   assert.equal(r.passed, true, JSON.stringify(r.issues));
   assert.ok(r.words >= 90 && r.words <= 140);

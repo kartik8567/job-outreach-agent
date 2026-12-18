@@ -160,18 +160,32 @@ export async function fromAtsBoard(http, name, postUrls, tried) {
   return null;
 }
 
+// A guessed domain must also fit what we know: an Indian site (these come from Indian funding news and job posts), or
+// a word from the headline / job post on the page. Stops "kara.ai" or a namesake abroad from being taken for the startup.
+const INDIA_SIGNAL = /\b(india|indian|bengaluru|bangalore|delhi|gurugram|gurgaon|noida|mumbai|pune|hyderabad|chennai|kolkata|ahmedabad|jaipur|kochi|₹|rs\.|inr|\+91)\b/i;
+const CONTEXT_STOP = new Set('raises raised funding seed series round crore million pre-seed preseed led by from with the and for to in of at a an its their startup startups india indian backed capital ventures venture partners fund existing investors valuation growth equity debt'.split(' '));
+export function plausibleSite(site, { name = '', context = '' } = {}) {
+  if (/\.in$/i.test(site.domain || '')) return true;
+  if (INDIA_SIGNAL.test(`${site.title} ${site.description} ${String(site.text).slice(0, 20000)}`)) return true;
+  const own = new Set(nameKeys(name));
+  const words = String(context).toLowerCase().match(/[a-z][a-z-]{4,}/g) || [];
+  const text = `${site.title} ${site.text}`.toLowerCase();
+  return words.some((w) => !CONTEXT_STOP.has(w) && !own.has(w) && new RegExp(`\\b${w}\\b`).test(text));
+}
+
 // c. Obvious domains for the name.
 export const GUESS_TLDS = ['com', 'ai', 'in', 'io', 'co', 'tech'];
-export async function fromGuesses(http, name, tried) {
+export async function fromGuesses(http, name, tried, { context = '', cands = null } = {}) {
   const raw = String(name || '').trim().toLowerCase();
-  const cands = /^[a-z0-9-]+\.[a-z]{2,}$/.test(raw) ? [raw] : [];
+  const doms = /^[a-z0-9-]+\.[a-z]{2,}$/.test(raw) ? [raw] : [];
   const keys = nameKeys(name).filter((k) => k.length >= 4 || k === key(name));
-  for (const k of keys) for (const tld of GUESS_TLDS) cands.push(`${k}.${tld}`);
-  const list = [...new Set(cands)].filter((d) => !isNotOwnSite(d)).slice(0, 10);
+  for (const k of keys) for (const tld of GUESS_TLDS) doms.push(`${k}.${tld}`);
+  const list = [...new Set(doms)].filter((d) => !isNotOwnSite(d)).slice(0, 10);
   if (list.length) tried.push(`${list.length} likely domains (${list.slice(0, 4).join(', ')}${list.length > 4 ? ' ...' : ''})`);
   for (const d of list) {
     const site = await checkSite(http, `https://${d}`, name);
-    if (accept(site) && !site.redirected) return { domain: normalizeDomain(d), website: `https://${normalizeDomain(d)}`, how: `site at ${d} names the company` };
+    if (cands && site.reachable && !site.parked && !site.redirected && site.named) cands.push({ url: `https://${normalizeDomain(d)}`, title: site.title.slice(0, 90), why: 'names the company, but nothing on it ties it to the news or job post' });
+    if (accept(site) && !site.redirected && plausibleSite(site, { name, context })) return { domain: normalizeDomain(d), website: `https://${normalizeDomain(d)}`, how: `site at ${d} names the company` };
   }
   return null;
 }
@@ -180,7 +194,7 @@ export async function fromGuesses(http, name, tried) {
 export const FIND_WEBSITE_SYSTEM = 'Find the official website of the company described. Use one web search. Reply with the official homepage URL only, or "none" if you are not sure. Never give news, social media, investor, job board or directory sites.';
 export const WEBSITE_SEARCH_WORST_USD = 0.02;
 
-export async function fromSearch(http, company, { canSpend = null, tried }) {
+export async function fromSearch(http, company, { canSpend = null, tried, cands = null }) {
   const settings = await getSettings();
   const used = await usedTools({ companyId: company.id, stage: 'website' });
   if (used.searches >= 1) { tried.push('web search already used for this company'); return null; }
@@ -206,6 +220,7 @@ export async function fromSearch(http, company, { canSpend = null, tried }) {
   for (const r of roots.slice(0, 3)) {
     const site = await checkSite(http, r, company.name);
     if (accept(site)) return { domain: normalizeDomain(r), website: r, how: 'found with 1 web search, and the site names the company' };
+    if (cands && site.reachable && !site.parked) cands.push({ url: r, title: site.title.slice(0, 90), why: 'came back from the web search' });
   }
   return null;
 }
@@ -231,6 +246,7 @@ async function knownByPrefix(name, id) {
 export async function resolveWebsite(company, { allowSearch = false, canSpend = null } = {}) {
   const { http } = await providers();
   const tried = [];
+  const cands = [];
   const { rows: posts } = await query('SELECT url, title FROM job_posts WHERE company_id=$1 ORDER BY created_at LIMIT 5', [company.id]);
   const basic = await resolveDomain({ name: company.name, postUrl: posts.find((p) => !/news\.google\.com/i.test(p.url))?.url || null });
   if (basic) return { found: basic, tried: ['known company / seed list / job post link'] };
@@ -238,20 +254,22 @@ export async function resolveWebsite(company, { allowSearch = false, canSpend = 
   if (prefix) return { found: prefix, tried: ['known companies'] };
   const found = await fromArticle(http, company.name, company.funding?.url, tried)
     || await fromAtsBoard(http, company.name, posts.map((p) => p.url), tried)
-    || await fromGuesses(http, company.name, tried)
-    || (allowSearch ? await fromSearch(http, { ...company, post_title: posts[0]?.title }, { canSpend, tried }) : null);
+    || await fromGuesses(http, company.name, tried, { context: [company.funding?.title, ...posts.map((p) => p.title)].filter(Boolean).join(' '), cands })
+    || (allowSearch ? await fromSearch(http, { ...company, post_title: posts[0]?.title }, { canSpend, tried, cands }) : null);
   if (!found && !allowSearch) tried.push('web search off (Settings: "Allow 1 search to find a website")');
-  return { found, tried };
+  const rejected = company.icp?.website?.rejected || null;
+  const candidates = [...new Map(cands.filter((c) => normalizeDomain(c.url) !== rejected).map((c) => [normalizeDomain(c.url), c])).values()].slice(0, 3);
+  return { found, tried, candidates };
 }
 
 // Funded track at discovery time: the free steps only (article link, then obvious domains).
-export async function resolveFundedDomain({ name, articleUrl = null }) {
+export async function resolveFundedDomain({ name, articleUrl = null, headline = '' }) {
   const viaArticle = articleUrl && !/news\.google\.com/i.test(articleUrl) ? articleUrl : null;
   const r = await resolveDomain({ name, postUrl: viaArticle });
   if (r) return r;
   const { http } = await providers();
   const tried = [];
-  return await fromArticle(http, name, viaArticle, tried) || await fromGuesses(http, name, tried);
+  return await fromArticle(http, name, viaArticle, tried) || await fromGuesses(http, name, tried, { context: headline });
 }
 
 // Every company still waiting for a website: pre-check, then a-d. Job-board listings that stay anonymous are
@@ -270,7 +288,7 @@ export async function autoResolveWebsites({ canSpend = null, limit = 50, ids = n
       report.skipped.push({ id: c.id, name: c.name, reason: pre.reason });
       continue;
     }
-    const { found, tried } = await resolveWebsite(c, { allowSearch: settings.websiteSearchOn, canSpend });
+    const { found, tried, candidates } = await resolveWebsite(c, { allowSearch: settings.websiteSearchOn, canSpend });
     await logEvent(c.id, 'website_search', { found: found?.domain || null, how: found?.how || null, tried });
     if (found && !(await isSuppressed(found.domain))) {
       const out = await setCompanyDomain(c.id, found);
@@ -278,12 +296,29 @@ export async function autoResolveWebsites({ canSpend = null, limit = 50, ids = n
       continue;
     }
     await query(`UPDATE companies SET icp = jsonb_set(COALESCE(icp, '{}'::jsonb), '{website}', $2::jsonb) WHERE id=$1`,
-      [c.id, JSON.stringify({ tried, at: new Date().toISOString() })]);
+      [c.id, JSON.stringify({ tried, candidates, rejected: c.icp?.website?.rejected || null, at: new Date().toISOString() })]);
     if (c.track === 'job' && !c.icp_override) {
       const why = 'Anonymous job-board listing: no company website could be found (credible sources only)';
       await skipByIcp(c.id, why);
       report.skipped.push({ id: c.id, name: c.name, reason: why });
-    } else report.needsOwner.push({ id: c.id, name: c.name, tried });
+    } else report.needsOwner.push({ id: c.id, name: c.name, tried, candidates });
   }
   return report;
+}
+
+// One click from the company page: every automatic method again, with the one web search allowed for this
+// company even when the Settings toggle is off (Kartik asked for it), within today's budget.
+export async function findWebsiteNow(companyId, { canSpend = null } = {}) {
+  const { rows: [c] } = await query('SELECT * FROM companies WHERE id=$1', [companyId]);
+  if (!c) throw Object.assign(new Error('Not found'), { status: 404 });
+  if (c.stage !== 'domain_unverified') throw Object.assign(new Error('This company already has a website'), { status: 409 });
+  const { found, tried, candidates } = await resolveWebsite(c, { allowSearch: true, canSpend });
+  await logEvent(c.id, 'website_search', { found: found?.domain || null, how: found?.how || null, tried, by: 'kartik' });
+  if (found && !(await isSuppressed(found.domain))) {
+    const out = await setCompanyDomain(c.id, found);
+    return { found: found.domain, how: found.how, merged: !!out.merged, mergedInto: out.merged ? out.id : null };
+  }
+  await query(`UPDATE companies SET icp = jsonb_set(COALESCE(icp, '{}'::jsonb), '{website}', $2::jsonb) WHERE id=$1`,
+    [c.id, JSON.stringify({ tried, candidates, rejected: c.icp?.website?.rejected || null, at: new Date().toISOString(), searched: true })]);
+  return { found: null, tried, candidates };
 }

@@ -56,7 +56,8 @@ export function groundingIssues({ text, brief, profile, companyName = '', extraT
   const body = text.split('\n').filter((l) => !/^\s*(hi|hello|dear)\b/i.test(l)).join('\n');
   for (const s of sentences(body)) {
     for (const { text: c, aboutThem } of clausesOf(s, companyName)) {
-      for (const n of numbersIn(c)) {
+      // "his first 30 days" is a plan, not a claim.
+      for (const n of numbersIn(c.replace(/\b(first|next) 30 days\b/gi, '$1 days'))) {
         if (ALWAYS_OK.has(n) || pNums.has(n) || (aboutThem && bNums.has(n))) continue;
         issues.push({ rule: 'unsupported_number', detail: `"${n}" in "${s}" is not in ${aboutThem ? 'the brief or the resume' : 'the resume'}` });
       }
@@ -182,10 +183,13 @@ const CANDIDATE_FACT = /\b(built|led|worked (?:at|on|with)|interned|employed|deg
 // A claim is an opinion (not judged) when the checker says so or its wording is subjective, unless it names a number,
 // names a technology as something the sender has or did, or states a hard fact with no subjective wording.
 // (Technologies in sentences about the company are already checked against the brief by groundingIssues.)
+const SUGGESTION = /\?\s*$|^\s*(one thought|do you already|have you (thought|considered)|would it help|if not)\b|\b(suggests?|suggestion|proposes?|proposal|offers? to (help|build|start)|an idea|the idea of|asks whether|asks if|wonders whether|could start on|would love to help build|usually (hit|run into|struggle)|in (my|the) first 30 days|first 30 days)\b|^\s*p\.s\./i;
 export function isOpinionClaim(c) {
   const t = String(c.claim || '');
-  const hard = t.replace(ASKED_ROLE, '$1');
+  const hard = t.replace(ASKED_ROLE, '$1').replace(/\b(first|next) 30 days\b/gi, '$1 days');
   if (numbersIn(hard).some((n) => n !== '15')) return false;
+  // An idea or a question to them is not a claim (its factual premise is listed separately by the checker).
+  if (SUGGESTION.test(t) && !/\b(i|he|the sender) (built|made|wrote|shipped|worked|used|led)\b/i.test(t)) return true;
   if (c.about !== 'company' && techIn(hard).length) return false;
   if (CONTEXT.test(t)) return true;
   const hardFact = (c.about === 'company' ? COMPANY_FACT : CANDIDATE_FACT).test(t);

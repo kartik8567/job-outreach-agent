@@ -4,10 +4,11 @@
 // he already queued, so nothing is ever sent on its own.
 //
 // Safety: one conditional UPDATE per state change (queued -> sending -> sent) under the row lock, so a double
-// click, a retry or two processes can never send the same email twice. A warm-up cap (5, 10, then 15 a day),
+// click, a retry or two processes can never send the same email twice. A daily cap (25 by default; optional warm-up),
 // a 4-minute gap between sends, and an automatic pause when a bounce shows up in the inbox.
 import { query, tx } from '../db/pool.js';
 import { config } from '../config.js';
+import { rulesNow, isProtected } from './autofix.js';
 import { providers } from '../providers/index.js';
 import { getSettings, isSuppressed, setStage, logEvent } from '../lib/store.js';
 import { newMessageId } from '../lib/mime.js';
@@ -34,12 +35,13 @@ export function warmupCap(firstSentAt, now = new Date(), steps = config.send.war
   return { week, cap: steps[week - 1] };
 }
 
-// Kartik's own number wins when it is lower. A higher number only applies after the warm-up (and above 15 it
-// can only come from a deliberate edit of the settings table).
-export function effectiveCap(warm, ownerCap, steps = config.send.warmup) {
-  if (ownerCap == null) return warm.cap;
-  if (ownerCap <= warm.cap) return ownerCap;
-  return warm.week >= steps.length ? ownerCap : warm.cap;
+// The day's cap: Kartik's number, or the default (25). With the optional warm-up turned on, the warm-up step
+// for the current week also applies until the schedule is over.
+export function effectiveCap(warm, ownerCap, { warmup = false, steps = config.send.warmup } = {}) {
+  const cap = ownerCap ?? config.send.defaultCap;
+  if (!warmup) return cap;
+  if (cap <= warm.cap) return cap;
+  return warm.week >= steps.length ? cap : warm.cap;
 }
 
 // Today's numbers for the Today page, Settings and the Send button. `db` lets the caller read inside its transaction.
@@ -59,10 +61,11 @@ export async function sendStatus({ now = new Date(), db = { query } } = {}) {
   );
   const warm = warmupCap(r.first_sent, now);
   const ownerCap = settings.sendCapPerDay ?? null;
-  const cap = effectiveCap(warm, ownerCap);
+  const warmupOn = !!settings.sendWarmup;
+  const cap = effectiveCap(warm, ownerCap, { warmup: warmupOn });
   const nextSlot = r.last_slot ? new Date(Math.max(now.getTime(), new Date(r.last_slot).getTime() + GAP_MS())) : now;
   return {
-    cap, week: warm.week, warmupCap: warm.cap, ownerCap, warmupSteps: config.send.warmup, hardMax: config.send.hardMaxFromDashboard,
+    cap, week: warm.week, warmupCap: warm.cap, ownerCap, warmup: warmupOn, warmupSteps: config.send.warmup, defaultCap: config.send.defaultCap, hardMax: config.send.hardMaxFromDashboard,
     firstSentAt: r.first_sent, sentToday: r.sent_today, queued: r.queued, left: Math.max(0, cap - r.sent_today - r.queued),
     gapMinutes: config.send.gapMinutes, nextSlotAt: nextSlot, paused: settings.sendPaused || null,
   };
@@ -100,6 +103,12 @@ export async function sendBlocker(e, { status = null, skipCap = false, db = { qu
     if (!p || !['sent', 'replied'].includes(p.status)) return { code: 'parent', reason: 'Send the first email before the follow-up' };
     if (p.status === 'replied') return { code: 'replied', reason: 'They already replied; answer them in Gmail instead' };
   }
+  // Written before the current rules (and not his own edit): one click rewrites it.
+  if (e.kind === 'initial' && !isProtected(e)) {
+    const { rows: [co] } = await db.query('SELECT track FROM companies WHERE id = $1', [e.company_id]);
+    const now = rulesNow(e, co?.track || 'job');
+    if (!now.passed) return { code: 'rules', reason: `Doesn't meet the current writing rules: ${now.issues[0].detail}${now.issues.length > 1 ? ` (+${now.issues.length - 1} more)` : ''}`, issues: now.issues.map((i) => i.detail) };
+  }
   if (e.needs_review) return { code: 'needs_review', reason: 'Needs your check first: fix what was flagged, or mark it as checked' };
   const dIssues = deliverabilityIssues(e);
   if (dIssues.length) return { code: 'deliverability', reason: dIssues.join('; ') };
@@ -109,7 +118,7 @@ export async function sendBlocker(e, { status = null, skipCap = false, db = { qu
   if (await isSuppressed(e.domain) || await isSuppressed(e.to_email)) return { code: 'suppressed', reason: 'On the do-not-contact list' };
   const st = status || await sendStatus({ db });
   if (st.paused) return { code: 'paused', reason: 'Sending is paused after a bounce. Resume it in Settings.' };
-  if (!skipCap && st.left <= 0) return { code: 'cap', reason: `Today's send limit is reached (${st.cap} a day${st.ownerCap == null ? `, warm-up week ${st.week}` : ''})` };
+  if (!skipCap && st.left <= 0) return { code: 'cap', reason: `Today's send limit is reached (${st.cap} a day${st.warmup && st.cap === st.warmupCap ? `, warm-up week ${st.week}` : ''})` };
   return null;
 }
 
@@ -121,7 +130,7 @@ export async function sendView(e, status) {
   const { gmail } = await providers();
   const gmailOn = (await gmail.status()).connected;
   if (!block && !gmailOn) return { can: false, state: e.send_state, code: 'gmail', reason: 'Connect Gmail in Settings to send from the dashboard' };
-  return { can: !block, state: e.send_state, code: block?.code || null, reason: block?.reason || null, error: e.send_error || null };
+  return { can: !block, state: e.send_state, code: block?.code || null, reason: block?.reason || null, issues: block?.issues || null, error: e.send_error || null };
 }
 
 async function markSent(e, { messageId, threadId, rfcMessageId, via }) {

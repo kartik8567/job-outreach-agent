@@ -113,23 +113,34 @@ test('blocked for an unconfirmed contact or a suppressed address', async () => {
   assert.equal(mocks.gmail.sent.length, 0);
 });
 
-test('warm-up cap: 5 a day in week 1, 10 in week 2, 15 after; Kartik can only lower it from the dashboard', async () => {
+test('daily cap: 25 by default, owner setting up to 25; the warm-up applies only when turned on', async () => {
   const now = new Date('2026-12-18T10:00:00Z');
   assert.deepEqual(warmupCap(null, now), { week: 1, cap: 5 });
   assert.deepEqual(warmupCap(new Date('2026-12-12T10:00:00Z'), now), { week: 1, cap: 5 });
   assert.deepEqual(warmupCap(new Date('2026-12-10T10:00:00Z'), now), { week: 2, cap: 10 });
   assert.deepEqual(warmupCap(new Date('2026-11-01T10:00:00Z'), now), { week: 3, cap: 15 });
-  assert.equal(effectiveCap({ week: 1, cap: 5 }, 3), 3, 'lower wins');
-  assert.equal(effectiveCap({ week: 1, cap: 5 }, 12), 5, 'cannot skip the warm-up');
-  assert.equal(effectiveCap({ week: 3, cap: 15 }, 20), 20, 'only a deliberate settings edit can go above 15');
-  await assert.rejects(saveSettings({ sendCapPerDay: 16 }), /at most 15/);
+  assert.equal(effectiveCap({ week: 1, cap: 5 }, null), 25, 'default 25, warm-up off');
+  assert.equal(effectiveCap({ week: 1, cap: 5 }, 12), 12, 'his number, warm-up off');
+  assert.equal(effectiveCap({ week: 1, cap: 5 }, 12, { warmup: true }), 5, 'warm-up on: week 1 step applies');
+  assert.equal(effectiveCap({ week: 1, cap: 5 }, 3, { warmup: true }), 3, 'lower wins');
+  assert.equal(effectiveCap({ week: 3, cap: 15 }, null, { warmup: true }), 25, 'after the warm-up: the limit');
+  await assert.rejects(saveSettings({ sendCapPerDay: 26 }), /at most 25/);
+  await saveSettings({ sendCapPerDay: 25 });
+  assert.equal((await sendStatus()).cap, 25);
   await saveSettings({ sendCapPerDay: 2 });
   assert.equal((await sendStatus()).cap, 2);
   await saveSettings({ sendCapPerDay: null });
-  assert.equal((await sendStatus()).cap, 5);
+  const st = await sendStatus();
+  assert.equal(st.cap, 25);
+  assert.equal(st.warmup, false);
+  await saveSettings({ sendWarmup: true });
+  assert.equal((await sendStatus()).cap, 5, 'warm-up week 1 when turned on');
+  await saveSettings({ sendWarmup: false });
+  assert.equal((await sendStatus()).cap, 25);
 });
 
-test('blocked over the daily cap: five sends today (warm-up week 1) and the sixth Send is refused', async () => {
+test('blocked over the daily cap: five sends today (warm-up on, week 1) and the sixth Send is refused', async () => {
+  await saveSettings({ sendWarmup: true });
   for (let i = 0; i < 5; i++) {
     const { rows: [c] } = await query(`INSERT INTO companies(name, domain, stage) VALUES ($1,$2,'sent') RETURNING id`, [`Sent ${i}`, `sent${i}.example`]);
     await query(`INSERT INTO emails(company_id, kind, to_email, subject, body, status, sent_at) VALUES ($1,'initial',$2,'s','b','sent', now())`, [c.id, `jobs@sent${i}.example`]);

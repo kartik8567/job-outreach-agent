@@ -1,6 +1,6 @@
 // Review screen for one company: email editor with live rule checks, why this company, the tailored resume, history.
-import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce } from './app.js?v=20261218h';
-import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218h';
+import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce } from './app.js?v=20261218i';
+import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218i';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -123,6 +123,12 @@ function banners() {
 
 function websiteForm() {
   const tried = D.company.icp?.website?.tried || [];
+  const cands = D.company.icp?.website?.candidates || [];
+  const searched = !!D.company.icp?.website?.searched || tried.some((t) => /web search(?! off)/i.test(t) && !/off/.test(t));
+  async function useWebsite(btn, url) {
+    const out = await act(btn, 'Saving', async () => { await api('POST', `/api/companies/${companyId}/website`, { website: url }); return api('POST', `/api/companies/${companyId}/process`); }, { ok: 'Website saved. Research has started.', fail: 'Could not save' });
+    if (out) { await load(); watch(); }
+  }
   const input = el('input', { class: 'form-control', type: 'url', name: 'website', placeholder: 'https://company.com', required: true, 'aria-describedby': 'web-err', 'aria-label': 'Company website' });
   const err = el('div', { class: 'field-error', id: 'web-err', 'aria-live': 'polite' });
   const form = el('form', { class: 'input-group', novalidate: true }, input, el('button', { type: 'submit', class: 'btn btn-primary' }, 'Save and research'));
@@ -145,7 +151,20 @@ function websiteForm() {
     el('h4', { class: 'alert-heading', text: 'Set the company\'s own website' }),
     el('div', { class: 'alert-description', text: `${S.status.detail} Nothing is researched until it has a website.` }),
     tried.length ? el('div', { class: 'small text-secondary mt-1', text: `Already checked: ${tried.join('; ')}.` }) : null,
+    cands.length ? el('div', { class: 'mt-2' }, el('div', { class: 'small fw-medium mb-1', text: 'Best guesses (one click to use):' }),
+      el('div', { class: 'btn-list' }, cands.map((c) => el('button', { type: 'button', class: 'btn btn-sm', title: `${c.title || ''} (${c.why})`, onclick: (e) => useWebsite(e.currentTarget, c.url) },
+        icon('globe'), `Use ${hostOf(c.url)}`)))) : null,
+    searched ? null : el('div', { class: 'mt-2' }, el('button', { type: 'button', class: 'btn btn-sm btn-primary', onclick: (e) => searchNow(e.currentTarget) }, icon('search'),
+      `Find it with 1 web search${D.mode === 'mock' ? '' : ` (~₹${(0.012 * (D.usd_to_inr || 88)).toFixed(2)})`}`)),
+    el('div', { class: 'small text-secondary mt-2', text: 'Or type it yourself:' }),
     form, err);
+}
+
+async function searchNow(btn) {
+  const out = await act(btn, 'Searching', () => api('POST', `/api/companies/${companyId}/find-website`),
+    { ok: (o) => (o.found ? `Found ${o.found}${o.merged ? ' (merged with the existing company)' : ''}` : o.candidates?.length ? 'Not certain: pick one of the best guesses' : 'No website found'), fail: 'Search failed' });
+  if (out?.found && !out.merged) { await api('POST', `/api/companies/${companyId}/process`).catch(() => {}); }
+  if (out) { await load(); if (out.found) watch(); }
 }
 
 // ---------- ICP + credibility score: the five parts and their reasons
@@ -189,6 +208,11 @@ const RULE_ROWS = [
   ['greeting', () => 'Greets them by name or as their team'],
   ['repeat', () => 'Opening and subject unlike recent emails'],
   ['voice', () => 'Written as Kartik ("my resume")'],
+  ['contractions', () => 'Typed like a person (I\'m, I\'d, it\'s)'],
+  ['punchy', () => 'At least one short sentence'],
+  ['lists', () => 'At most one "X, Y and Z" list'],
+  ['tone', () => 'Ideas as suggestions, never criticism'],
+  ['ask', () => 'Asks for a 15-minute call'],
 ];
 
 function emailCard(email) {
@@ -260,6 +284,10 @@ function emailCard(email) {
       el('label', { class: 'visually-hidden', for: 'body', text: 'Body' }), body,
       checks,
       email.proof?.reason ? el('div', { class: 'text-secondary small mt-2', text: `Main example: ${email.proof.reason}` }) : null,
+      email.angle ? el('div', { class: 'd-flex flex-wrap align-items-center gap-2 small mt-2' }, badge(email.angle === 'gap' ? 'azure' : 'secondary', email.angle === 'gap' ? 'Angle: question' : 'Angle: pattern', { iconName: email.angle === 'gap' ? 'sparkles' : 'layout' }),
+        email.proof?.plan ? badge('secondary', '30-day plan', { iconName: 'calendar' }) : null,
+        email.proof?.ps ? badge('secondary', 'P.S.', { iconName: 'edit' }) : null,
+        el('span', { class: 'text-secondary', text: email.angle === 'gap' ? 'Asks a "do you already...?" question, then shows his matching proof. Check its premise is sourced.' : 'Names a problem teams like theirs usually hit, then shows his matching proof with its number.' })) : null,
       el('div', { class: 'd-flex align-items-center gap-2 mt-3' }, saveBtn, saveState)),
     el('div', { class: 'card-footer' }, actionsBar(email)));
 }
@@ -278,6 +306,7 @@ function sendControls(email) {
     disable(btn, v.reason || 'Cannot send right now');
     out.push(el('span', { class: 'note send-why', text: v.reason || 'Cannot send right now' }));
     if (v.code === 'needs_review') out.push(el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => markChecked(e.currentTarget, email) }, icon('check'), 'I checked it'));
+    if (v.code === 'rules' || (v.code === 'needs_review' && !email.checker?.edited_by_user)) out.push(fixButton(email));
   }
   if (v.error && v.state === 'failed') out.push(el('span', { class: 'note text-danger', text: `Last try failed: ${v.error}` }));
   return out;
@@ -288,6 +317,9 @@ const hhmm = (t) => (t ? new Date(t).toLocaleTimeString([], { hour: '2-digit', m
 function actionsBar(email) {
   const gmailOn = D.gmail?.connected;
   const bar = el('div', { class: 'actions-bar' });
+  if (email.stale_gmail_draft) {
+    bar.append(el('div', { class: 'alert alert-warning w-100 mb-2 py-2' }, icon('alert'), ` An older Gmail draft of this email ("${email.stale_gmail_draft.subject}") is out of date. The app left it untouched; delete it in Gmail so it is not sent by mistake.`));
+  }
   if (email.status === 'ready') {
     const queued = ['queued', 'sending'].includes(D.send?.[email.id]?.state);
     const primary = el('button', { type: 'button', class: 'btn', id: 'draft-btn', onclick: (e) => createDraft(e.currentTarget, email) },
@@ -548,6 +580,19 @@ async function sendEmail(btn, email) {
 async function cancelSend(btn, email) {
   const out = await act(btn, 'Cancelling', () => api('POST', `/api/emails/${email.id}/send/cancel`), { ok: 'Send cancelled' });
   if (out) await load();
+}
+
+// An email written before the current rules: one click rewrites it in the current style (no confirm dialog).
+function fixButton(email) {
+  const est = D.fixEstimate;
+  const cost = D.mode === 'mock' ? '' : est ? ` (~₹${est.inr.toFixed(2)})` : '';
+  return el('button', { type: 'button', class: 'btn btn-sm btn-primary', title: (D.send?.[email.id]?.issues || []).join('\n'), onclick: (e) => autoFix(e.currentTarget, email) },
+    icon('sparkles'), `Fix automatically${cost}`);
+}
+
+async function autoFix(btn, email) {
+  const out = await act(btn, 'Rewriting', () => api('POST', `/api/emails/${email.id}/autofix`), { ok: (o) => (o.email?.needs_review ? 'Rewritten; one thing still needs your check' : 'Rewritten in the current style') });
+  if (out) { dirty = false; await load(); }
 }
 
 async function markChecked(btn, email) {

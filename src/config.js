@@ -72,9 +72,10 @@ export const config = {
     researchMode: RESEARCH_MODES.includes(envMode) ? envMode : 'free',
     targetRoles: ['Backend Developer', 'Full-Stack Developer', 'Software Engineer', 'SDE 1', 'Node.js Developer', 'Python Developer'],
     locations: ['Gurugram', 'Noida', 'Delhi', 'Bengaluru', 'Remote (India)'],
-    // Sending (only when Kartik presses Send). null = the warm-up schedule (5, then 10, then 15 a day).
-    // He can set a lower number; above 15 is refused by the dashboard and needs a deliberate settings edit.
+    // Sending (only when Kartik presses Send). Daily cap; null = the default (send.defaultCap, 25).
     sendCapPerDay: null,
+    // Optional warm-up schedule (5, then 10, then 15 a day from the first send). Off unless he turns it on.
+    sendWarmup: false,
     // Set when a bounce or delivery failure is seen; sending stays paused until he resumes it in Settings.
     sendPaused: null,
     // ICP + credibility score (0-100): a company is researched and written to only at or above this score.
@@ -89,7 +90,9 @@ export const config = {
     gapMinutes: Number(env.SEND_GAP_MINUTES || 4),
     // Warm-up: per-day cap by week, counted from the first real send.
     warmup: [5, 10, 15],
-    hardMaxFromDashboard: 15,
+    // Owner decision: 25 a day by default, and the dashboard accepts up to 25.
+    defaultCap: int(env.SEND_CAP_PER_DAY, 25),
+    hardMaxFromDashboard: Math.max(25, int(env.SEND_HARD_MAX, 25)),
   },
   limits: {
     maxSearchesPerCompany: int(env.MAX_SEARCHES_PER_COMPANY, 3),
@@ -113,6 +116,8 @@ export const config = {
     // Website finding: at most 1 search per company, and at most this many a day.
     websiteSearchesPerDay: int(env.WEBSITE_SEARCHES_PER_DAY, 5),
   },
+  // Emails Kartik edited and approved, used as voice examples in the writer prompt (gap idea, software angle).
+  styleExampleEmailIds: String(env.STYLE_EXAMPLE_EMAIL_IDS || '5,11').split(',').map(Number).filter(Number.isInteger),
   userAgent: 'Mozilla/5.0 (compatible; JobResearchBot/1.0; personal job research)',
 };
 

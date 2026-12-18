@@ -354,7 +354,7 @@ export function pageHeader({ pretitle, title, subtitle, actions } = {}) {
 
 // ---------- page shell: Tabler horizontal navbar
 export function header(active) {
-  const nav = [['/', 'Today', 'home', 'home'], ['/activity', 'Activity', 'activity', 'activity'], ['/settings', 'Settings', 'settings', 'settings']];
+  const nav = [['/', 'Today', 'home', 'home'], ['/review', 'Review', 'review', 'eye'], ['/emails', 'Emails', 'emails', 'mail'], ['/activity', 'Activity', 'activity', 'activity'], ['/settings', 'Settings', 'settings', 'settings']];
   const chips = el('div', { class: 'app-chips', id: 'chips' });
   const bar = el('header', { class: 'navbar navbar-expand d-print-none app-navbar' }, el('div', { class: 'container-xl' },
     el('a', { href: '/', class: 'navbar-brand', 'aria-label': 'Job Outreach home' }, el('span', { class: 'brand-mark' }, icon('send')), el('span', { class: 'brand-word', text: 'Job Outreach' })),

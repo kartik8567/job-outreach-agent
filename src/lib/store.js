@@ -63,7 +63,7 @@ export async function withLock(name, fn, { ttlSeconds = 1200, onBusy = () => nul
 }
 
 // ---- settings (DB overrides env defaults)
-export const SETTING_KEYS = ['dailyLimit', 'targetRoles', 'locations', 'models', 'scheduleTime', 'followupDays', 'tailorResume', 'dailyBudgetUsd', 'monthlyBudgetUsd', 'researchMode', 'fundedPerDay', 'alertPlatforms', 'sendCapPerDay', 'sendPaused', 'icpThreshold', 'icpRules', 'allowWebsiteSearch'];
+export const SETTING_KEYS = ['dailyLimit', 'targetRoles', 'locations', 'models', 'scheduleTime', 'followupDays', 'tailorResume', 'dailyBudgetUsd', 'monthlyBudgetUsd', 'researchMode', 'fundedPerDay', 'alertPlatforms', 'sendCapPerDay', 'sendWarmup', 'sendPaused', 'icpThreshold', 'icpRules', 'allowWebsiteSearch'];
 
 export async function getSettings() {
   const { rows } = await query('SELECT key, value FROM settings');
@@ -106,7 +106,7 @@ export async function saveSettings(patch) {
     clean.fundedPerDay = n;
   }
   if (patch.sendCapPerDay !== undefined) {
-    // Lower is always allowed; above 15 only through a deliberate edit of the settings table, never from the dashboard.
+    // Up to send.hardMaxFromDashboard (25); empty means the default.
     if (patch.sendCapPerDay === null || patch.sendCapPerDay === '' || patch.sendCapPerDay === 'auto') clean.sendCapPerDay = null;
     else {
       const n = Number(patch.sendCapPerDay);
@@ -114,6 +114,10 @@ export async function saveSettings(patch) {
       if (n > config.send.hardMaxFromDashboard) throw new Error(`Send cap can be at most ${config.send.hardMaxFromDashboard} a day here`);
       clean.sendCapPerDay = n;
     }
+  }
+  if (patch.sendWarmup !== undefined) {
+    if (typeof patch.sendWarmup !== 'boolean' && patch.sendWarmup !== null) throw new Error('Warm-up must be on or off');
+    clean.sendWarmup = !!patch.sendWarmup;
   }
   if (patch.followupDays != null) {
     const n = Number(patch.followupDays);

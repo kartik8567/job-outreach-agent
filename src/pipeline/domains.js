@@ -112,6 +112,32 @@ export async function setCompanyDomain(id, { domain, website, how }) {
   }
 }
 
+// The stored domain turned out wrong (parked, for sale, another company): back to "needs website", with everything
+// derived from the wrong site removed. Returns false when an unverified twin with the same name already exists.
+export async function clearCompanyDomain(id, why) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [c] } = await client.query('SELECT name, domain, icp FROM companies WHERE id=$1', [id]);
+    const { rows: [twin] } = await client.query('SELECT id FROM companies WHERE domain IS NULL AND lower(name)=lower($1) AND id<>$2', [c.name, id]);
+    if (twin) { await client.query('ROLLBACK'); return false; }
+    await clearDerived(client, id);
+    const tried = [...(c.icp?.website?.tried || []), `${c.domain}: ${why.replace(`${c.domain} `, '')}`];
+    await client.query(
+      `UPDATE companies SET domain=NULL, website=NULL, careers_url=NULL, linkedin_url=NULL, github_url=NULL, stage='domain_unverified',
+         attempts=0, last_error=NULL, icp = COALESCE(icp, '{}'::jsonb) || jsonb_build_object('website', jsonb_build_object('tried', $2::jsonb, 'rejected', $3::text)),
+         updated_at=now() WHERE id=$1`, [id, JSON.stringify(tried), c.domain]);
+    await client.query('COMMIT');
+    await logEvent(id, 'stage', { stage: 'domain_unverified', why, by: 'icp' });
+    return true;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 // Fixes companies stored with an aggregator/ATS domain, and retries unresolved ones. No paid API calls.
 // Companies already drafted, sent or further along are left alone.
 export async function repairDomains() {

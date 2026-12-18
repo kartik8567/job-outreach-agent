@@ -5,23 +5,31 @@ import { query } from '../db/pool.js';
 import { providers } from '../providers/index.js';
 import { getSettings, setStage, recordUsage, isSuppressed, logEvent } from '../lib/store.js';
 import { loadProfile, profileItems, signature } from '../lib/profile.js';
-import { checkRules, FUNDING_RE, openingOf, pickSubjectStyle, SUBJECT_STYLES, subjectShape, SUBJECT_TEMPLATE_TEXT, SUBJECT_SHAPE_WINDOW } from './rules.js';
+import { chooseAngle, recentAngles, chooseExtras, recentExtras } from './angle.js';
+import { config } from '../config.js';
+import { checkRules, splitSignature, FUNDING_RE, openingOf, pickSubjectStyle, SUBJECT_STYLES, subjectShape, SUBJECT_TEMPLATE_TEXT, SUBJECT_SHAPE_WINDOW } from './rules.js';
 import { chooseProof, proofIssues, PROOFS } from './proof.js';
 import { fieldText } from '../resume/tailor.js';
 import { checkEmail, briefFacts } from './checker.js';
-import { WRITER_SYSTEM, EMAIL_SCHEMA, FOLLOWUP_SYSTEM, FOLLOWUP_SCHEMA } from './prompts.js';
+import { WRITER_SYSTEM, EMAIL_SCHEMA, FOLLOWUP_SYSTEM, FOLLOWUP_SCHEMA, styleExamplesBlock } from './prompts.js';
 
 const SIGN_OFF = /^(thanks|thank you|best|regards|best regards|cheers|warm regards|kind regards),?\s*$/i;
 
-// Keeps the model's text up to its sign-off line, drops anything after it (a name it should not have
-// written), and appends the real signature.
+const PS_LINE = /^\s*p\.?\s?s\.?[\s:,-]/i;
+
+// Keeps the model's text up to its sign-off line, drops anything else after it (a name it should not have
+// written), appends the real signature, and puts a P.S. line (wherever the model wrote it) after the signature.
 export function assembleBody(modelBody, sig) {
-  const lines = String(modelBody || '').replace(/\r\n/g, '\n').trim().split('\n');
+  const all = String(modelBody || '').replace(/\r\n/g, '\n').trim().split('\n');
+  const psAt = all.findIndex((l) => PS_LINE.test(l));
+  const ps = psAt >= 0 ? all[psAt].trim().replace(/^p\.?\s?s\.?[\s:,-]*/i, 'P.S. ') : null;
+  const lines = psAt >= 0 ? all.filter((_, i) => i !== psAt) : all;
   let end = -1;
   for (let i = lines.length - 1; i >= 0; i--) if (SIGN_OFF.test(lines[i].trim())) { end = i; break; }
   const kept = end >= 0 ? lines.slice(0, end + 1) : [...lines, '', 'Thanks,'];
-  const text = kept.join('\n').replace(/[ \t]+$/gm, '').trim();
-  return { text, body: `${text}\n${sig}` };
+  const main = kept.join('\n').replace(/[ \t]+$/gm, '').trim();
+  const text = ps ? `${main}\n\n${ps}` : main;
+  return { text, body: ps ? `${main}\n${sig}\n\n${ps}` : `${main}\n${sig}` };
 }
 
 const withEmployer = (it, profile) => {
@@ -96,13 +104,27 @@ async function loadContext(companyId) {
   return { company, brief: rb.brief, contact: contact || null, jobPost: jobPost || null };
 }
 
+// The approved example emails (as Kartik edited them), read from the DB; never the company being written to.
+export async function styleExamples(companyId) {
+  const ids = config.styleExampleEmailIds;
+  if (!ids.length) return [];
+  const { rows } = await query(
+    `SELECT e.id, e.subject, e.body, e.angle, e.proof FROM emails e WHERE e.id = ANY($1::bigint[]) AND e.company_id <> $2 ORDER BY array_position($1::bigint[], e.id)`, [ids, companyId]);
+  const sig = signature(loadProfile());
+  return rows.slice(0, 2).map((r) => ({
+    subject: r.subject,
+    body: splitSignature(r.body, sig).trim(),
+    angle: r.angle || r.proof?.angle || (/\b(one thought|do you already|if not, i'd love)\b/i.test(r.body) ? 'gap' : 'software_angle'),
+  }));
+}
+
 /**
  * Writes (and by default stores) the first email for a company.
  * store: false returns the result without saving it (used for samples); contact: use this contact instead of the primary one;
  * maxTokens caps each model call's output so the worst-case cost is known in advance; canSpend(attempt) is asked before
  * each attempt (writer + checker) and can stop a rewrite that would go over a spend cap.
  */
-export async function writeEmail(companyId, { force = false, store = true, contact: contactOverride = null, maxTokens, canSpend = null } = {}) {
+export async function writeEmail(companyId, { force = false, store = true, contact: contactOverride = null, maxTokens, canSpend = null, replaceDraft = false } = {}) {
   const { llm } = await providers();
   const settings = await getSettings();
   const ctx = await loadContext(companyId);
@@ -112,7 +134,8 @@ export async function writeEmail(companyId, { force = false, store = true, conta
   if (!contact) throw new Error('No public contact for this company; apply via the careers page');
   if (await isSuppressed(company.domain)) throw new Error(`${company.domain} is on the suppression list`);
   const { rows: [existing] } = await query(`SELECT * FROM emails WHERE company_id=$1 AND kind='initial'`, [companyId]);
-  if (store && existing && existing.status !== 'ready') throw new Error('This email is already in Gmail or sent. Edit it in Gmail, or delete the draft and reset the company.');
+  const draftOk = replaceDraft && existing?.status === 'drafted';
+  if (store && existing && existing.status !== 'ready' && !draftOk) throw new Error('This email is already in Gmail or sent. Edit it in Gmail, or delete the draft and reset the company.');
   if (store && existing && existing.send_state && existing.send_state !== 'failed') throw new Error('This email is queued to send. Cancel the send first.');
   if (store && existing && !force) return existing;
 
@@ -129,6 +152,9 @@ export async function writeEmail(companyId, { force = false, store = true, conta
   const greeting = greetingFor(company, contact);
   const recent = await recentOpenings(companyId);
   const subjectStyle = pickSubjectStyle(recent.map((r) => r.subject));
+  const angle = chooseAngle({ brief, recent: await recentAngles(companyId) });
+  const extras = chooseExtras(await recentExtras(companyId));
+  const examples = await styleExamples(companyId);
   const shapes = [...new Set(recent.slice(0, SUBJECT_SHAPE_WINDOW).map((r) => subjectShape(r.subject)).filter((x) => x.split(' ').length > 2))];
   const facts = briefFacts(brief).map((f) => `- ${f.text}${f.date ? ` (${f.date})` : ''} [source: ${f.source_url}]`).join('\n');
   const who = contact.contact_type === 'founder'
@@ -151,9 +177,14 @@ export async function writeEmail(companyId, { force = false, store = true, conta
     '', `Candidate skills (resume): ${Object.values(profile.skills).flat().join(', ')}`,
     ...(recent.length ? ['', 'Recent emails opened like this and used these subjects; do not reuse either:',
       ...recent.slice(0, 8).map((r) => `- "${r.opening.slice(0, 120)}" / subject "${r.subject}"`)] : []),
+    '', angle.angle === 'gap'
+      ? `Problem angle: QUESTION. Ask one honest "Do you already ...?" question built on this sourced fact: "${angle.basis.text}" [source: ${angle.basis.source_url}], then show how his main example solved the same kind of problem, with its number. Never criticism.`
+      : 'Problem angle: PATTERN. Name a problem teams building what they build usually hit as they grow (a general pattern, not a claim about them), then show how his main example solved the same kind of problem, with its number.',
+    `Mini plan: ${extras.plan ? 'yes (one line: what he would build or fix in his first 30 days, tied to the problem above)' : 'no'}.`,
+    `P.S.: ${extras.ps ? 'yes (one line after the sign-off: a small, specific idea for them, no link)' : 'no'}.`,
     '', `Subject style for this email: ${SUBJECT_STYLES[subjectStyle]}.`,
     `Subject patterns you must not use (X = any name or noun): ${[SUBJECT_TEMPLATE_TEXT, ...shapes.map((x) => `"${x}"`)].join('; ')}.`,
-    '', 'Length: aim for 110 to 125 words before the sign-off (hard limits 90 and 140). Count the words before you answer.',
+    '', 'Length: aim for 110 to 130 words including any P.S. (hard limits 100 and 140). Count the words before you answer.',
   ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
 
   let attempt = 0;
@@ -167,9 +198,9 @@ export async function writeEmail(companyId, { force = false, store = true, conta
     }
     attempt++;
     const out = await llm.run('write_email', {
-      model, system: WRITER_SYSTEM, schema: EMAIL_SCHEMA, effort: 'medium', ...(maxTokens ? { maxTokens } : {}),
+      model, system: WRITER_SYSTEM + styleExamplesBlock(examples), schema: EMAIL_SCHEMA, effort: 'medium', ...(maxTokens ? { maxTokens } : {}),
       prompt: feedback ? `${basePrompt}\n\nYour previous draft failed these checks. Fix every one:\n${feedback}` : basePrompt,
-      input: { company, brief, items, jobPost: funded ? null : jobPost, contact, role, attempt, feedback, track: company.track || 'job', greeting, recent, proof, subjectStyle },
+      input: { company, brief, items, jobPost: funded ? null : jobPost, contact, role, attempt, feedback, track: company.track || 'job', greeting, recent, proof, subjectStyle, angle: angle.angle, angleBasis: angle.basis, plan: extras.plan, ps: extras.ps },
     });
     await recordUsage({ companyId, stage: 'writer', model, ...out.usage });
     const subject = String(out.json.subject || '').trim();
@@ -188,18 +219,23 @@ export async function writeEmail(companyId, { force = false, store = true, conta
 
   const needsReview = !(result.rules.passed && result.checker.passed);
   const checkerOut = { ...result.checker, attempts: attempt };
-  const proofOut = { primary: proof.primary, secondary: proof.secondary, field: proof.field, reason: proof.reason, subject_style: subjectStyle };
-  if (!store) return { ...result, checker: checkerOut, needs_review: needsReview, attempts: attempt, to_email: contact.email, greeting, contact, proof: proofOut };
+  const proofOut = { primary: proof.primary, secondary: proof.secondary, field: proof.field, reason: proof.reason, subject_style: subjectStyle, angle: angle.angle, angle_why: angle.why, plan: extras.plan, ps: extras.ps };
+  if (!store) return { ...result, checker: checkerOut, needs_review: needsReview, attempts: attempt, to_email: contact.email, greeting, contact, proof: proofOut, angle: angle.angle };
   const { rows: [email] } = await query(
-    `INSERT INTO emails(company_id, kind, to_email, subject, body, model, rules, checker, needs_review, proof_key, proof)
-     VALUES ($1,'initial',$2,$3,$4,$5,$6,$7,$8,$9,$10)
+    `INSERT INTO emails(company_id, kind, to_email, subject, body, model, rules, checker, needs_review, proof_key, proof, angle)
+     VALUES ($1,'initial',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
      ON CONFLICT (company_id, kind) DO UPDATE SET to_email=EXCLUDED.to_email, subject=EXCLUDED.subject, body=EXCLUDED.body,
        model=EXCLUDED.model, rules=EXCLUDED.rules, checker=EXCLUDED.checker, needs_review=EXCLUDED.needs_review,
-       proof_key=EXCLUDED.proof_key, proof=EXCLUDED.proof,
+       proof_key=EXCLUDED.proof_key, proof=EXCLUDED.proof, angle=EXCLUDED.angle,
        send_state=NULL, send_requested_at=NULL, send_scheduled_at=NULL, send_error=NULL,
-       version=emails.version+1, updated_at=now()
+       version=emails.version+1, updated_at=now(), reviewed_at=NULL,
+       status = CASE WHEN $12 AND emails.status = 'drafted' THEN 'ready' ELSE emails.status END,
+       stale_gmail_draft = CASE WHEN $12 AND emails.status = 'drafted' AND emails.gmail_draft_id IS NOT NULL
+         THEN jsonb_build_object('id', emails.gmail_draft_id, 'subject', emails.subject, 'replaced_at', now()) ELSE emails.stale_gmail_draft END,
+       gmail_draft_id = CASE WHEN $12 AND emails.status = 'drafted' THEN NULL ELSE emails.gmail_draft_id END,
+       drafted_at = CASE WHEN $12 AND emails.status = 'drafted' THEN NULL ELSE emails.drafted_at END
      RETURNING *`,
-    [companyId, contact.email, result.subject, result.body, result.model, result.rules, checkerOut, needsReview, proof.primary, proofOut],
+    [companyId, contact.email, result.subject, result.body, result.model, result.rules, checkerOut, needsReview, proof.primary, proofOut, angle.angle, !!draftOk],
   );
   await setStage(companyId, 'email_ready', { needs_review: needsReview, attempts: attempt });
   return email;

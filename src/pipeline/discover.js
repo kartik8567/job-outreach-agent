@@ -1,7 +1,8 @@
 // Stage 1: discover companies. Two tracks, both free by default (no LLM, no search):
 //   job:    newest matching posts from public job-board JSON (Greenhouse, Lever, Ashby, SmartRecruiters,
 //           Workable, Recruitee) over a verified seed list, HN "Who is hiring" (Algolia API), and the
-//           Remotive / Remote OK APIs (remote roles open to India). Posts older than 30 days are dropped.
+//           Remotive / Remote OK APIs (remote roles open to India), and Adzuna / Jooble when their keys are set.
+//           Posts older than 30 days are dropped.
 //   funded: startups that announced a funding round in the last 60 days, from public RSS feeds (Inc42,
 //           YourStory, TechCrunch, Google News searches), parsed in code.
 // Claude web search is used only in deep mode (and once on a thin day in lean mode); never in free mode.
@@ -22,6 +23,7 @@ import { log } from '../lib/log.js';
 import { fetchBoard } from '../sources/ats.js';
 import { fetchHnPosts } from '../sources/hn.js';
 import { fetchRemotePosts } from '../sources/remote.js';
+import { sourceKeys, sourceNotes, fetchAdzuna, fetchJooble, dedupePosts } from '../sources/jobapis.js';
 import { fetchFundingNews, parseFundingHeadlines, rejectReason } from '../sources/funding.js';
 import { ALERT_PLATFORMS, gmailQuery, platformOf, parseAlertHtml } from '../sources/alerts.js';
 import { matchJob, isFresh, MAX_POST_AGE_DAYS } from './match.js';
@@ -129,6 +131,41 @@ async function fromRemoteBoards(http, settings, stats, now) {
   }
 }
 
+// Adzuna and Jooble (optional keys): one pass a day each, the same filters as every other source, and the same
+// job listed twice (by both, or already saved) kept once. The company is parked until its own site is confirmed.
+async function fromJobApis(http, settings, stats, now) {
+  const keys = sourceKeys();
+  const notes = sourceNotes();
+  stats.apis = {};
+  const posts = [];
+  for (const [name, fetcher] of [['adzuna', fetchAdzuna], ['jooble', fetchJooble]]) {
+    if (!keys[name]) { stats.apis[name] = notes[name].note; continue; }
+    const { rows: [done] } = await query(
+      `SELECT 1 AS x FROM events WHERE company_id IS NULL AND kind='source_pass' AND detail->>'source' = $1
+         AND (created_at AT TIME ZONE $2)::date = (now() AT TIME ZONE $2)::date LIMIT 1`, [name, config.tz]);
+    if (done) { stats.apis[name] = 'already ran today'; continue; }
+    const out = await fetcher(http, keys[name]);
+    stats.errors.push(...out.errors);
+    await logEvent(null, 'source_pass', { source: name, posts: out.posts.length, errors: out.errors.length });
+    stats.apis[name] = `${out.posts.length} posts`;
+    posts.push(...out.posts);
+  }
+  const unique = dedupePosts(posts);
+  stats.apiDuplicates = posts.length - unique.length;
+  for (const p of unique) {
+    const m = keep(p, settings, stats, now);
+    if (!m) continue;
+    try {
+      const { rowCount: skippedBefore } = await query(`SELECT 1 FROM companies WHERE lower(name)=lower($1) AND stage IN ('skipped','suppressed')`, [p.company]);
+      if (skippedBefore) { stats.skippedBefore = (stats.skippedBefore || 0) + 1; continue; }
+      const { rowCount: dup } = await query(
+        `SELECT 1 FROM job_posts j JOIN companies c ON c.id = j.company_id WHERE lower(c.name)=lower($1) AND lower(j.title)=lower($2)`, [p.company, p.title]);
+      if (dup) { stats.apiDuplicates++; continue; }
+      await save({ ...p, reason: `${m.reason}; via ${p.source === 'adzuna' ? 'Adzuna' : 'Jooble'}` }, stats);
+    } catch (err) { stats.errors.push(`${p.company}: ${err.message}`); }
+  }
+}
+
 // Track B: recently funded startups. No job post is needed; the article is the source of the funding fact.
 async function fromFunding(http, stats, now) {
   const { items, errors } = await fetchFundingNews(http, { now, maxAgeDays: FUNDING_MAX_AGE_DAYS });
@@ -140,7 +177,7 @@ async function fromFunding(http, stats, now) {
       // A name that was skipped before (by Kartik or by the name cleanup) is never added again.
       const { rowCount: skippedBefore } = await query(`SELECT 1 FROM companies WHERE lower(name)=lower($1) AND stage IN ('skipped','suppressed')`, [it.company]);
       if (skippedBefore) { stats.skippedBefore = (stats.skippedBefore || 0) + 1; continue; }
-      const r = await resolveFundedDomain({ name: it.company, articleUrl: it.url });
+      const r = await resolveFundedDomain({ name: it.company, articleUrl: it.url, headline: it.title });
       if (!r) {
         const c = await upsertUnverifiedCompany({ name: it.company, source: `funding:${it.source}` });
         await query(`UPDATE companies SET track='funded', funding=COALESCE(funding, $2) WHERE id=$1 AND stage='domain_unverified'`, [c.id, JSON.stringify(funding)]);
@@ -310,7 +347,7 @@ async function fromWebSearch(llm, settings, stats, mode) {
   }
 }
 
-export const ALL_SOURCES = ['ats', 'hn', 'remote', 'alerts', 'funded', 'web'];
+export const ALL_SOURCES = ['ats', 'hn', 'remote', 'apis', 'alerts', 'funded', 'web'];
 
 export async function discover({ sources = ALL_SOURCES, mode: forcedMode = null, now = null } = {}) {
   // One discovery at a time across the worker, the CLI and the dashboard.
@@ -326,6 +363,7 @@ export async function discover({ sources = ALL_SOURCES, mode: forcedMode = null,
     if (sources.includes('ats')) await fromAts(http, settings, stats, at);
     if (sources.includes('hn')) await fromHn(http, settings, stats, at);
     if (sources.includes('remote')) await fromRemoteBoards(http, settings, stats, at);
+    if (sources.includes('apis')) await fromJobApis(http, settings, stats, at);
     if (sources.includes('alerts')) await fromAlerts({ gmail, llm, settings, stats, now: at });
     if (sources.includes('funded')) await fromFunding(http, stats, at);
     if (sources.includes('web')) await fromWebSearch(llm, settings, stats, mode);

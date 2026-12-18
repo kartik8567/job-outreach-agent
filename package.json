@@ -26,7 +26,8 @@
     "rewrite": "node --env-file-if-exists=.env scripts/rewrite.js",
     "icp": "node --env-file-if-exists=.env scripts/icp.js",
     "test": "node --test --test-concurrency=1 --import ./test/setup-env.js \"test/**/*.test.js\"",
-    "build-fixtures": "node scripts/build-fixtures.js"
+    "build-fixtures": "node scripts/build-fixtures.js",
+    "fix-emails": "node --env-file-if-exists=.env scripts/fix-emails.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.22.0",

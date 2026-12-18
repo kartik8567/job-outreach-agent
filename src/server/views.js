@@ -10,6 +10,7 @@ import { enqueue } from '../jobs/queue.js';
 import { processCompany } from '../pipeline/run.js';
 import { getResumeRow, buildTailoredResume, setUseTailored, resumePreviewHtml, attachmentFor, loadBase } from '../resume/service.js';
 import { log } from '../lib/log.js';
+import { emailList, queueOrder } from './emails.js';
 
 // ---- time helpers (configured zone)
 function tzOffsetMs(t, tz) {
@@ -64,14 +65,20 @@ export async function companyRows(where = 'TRUE', params = []) {
 }
 
 // What needs Kartik, most urgent first.
+// How many emails wait in the review queue (to review + needs a fix).
+async function reviewCounts() {
+  const { rows, counts } = await emailList();
+  return { queue: queueOrder(rows).length, counts };
+}
+
 export function needsYou(rows) {
   const items = [];
   for (const r of rows) {
     const st = r.status;
     const base = { companyId: r.id, name: r.name, status: st, jobTitle: r.job_title };
     if (st.key === 'replied') items.push({ ...base, priority: 0, kind: 'reply', title: `${r.name} replied`, detail: r.reply_snippet || 'Open Gmail to read the reply.', action: { label: 'Open', href: `/company/${r.id}` } });
-    else if (st.key === 'check') items.push({ ...base, priority: 1, kind: 'check', title: `Check the email to ${r.name}`, detail: st.detail, action: { label: 'Review', href: `/company/${r.id}` } });
-    else if (st.key === 'ready') items.push({ ...base, priority: 2, kind: 'review', title: `Email to ${r.name} is ready`, detail: r.subject || st.detail, action: { label: 'Review', href: `/company/${r.id}` } });
+    else if (st.key === 'check') items.push({ ...base, priority: 1, kind: 'check', title: `Check the email to ${r.name}`, detail: st.detail, action: { label: 'Review', href: r.email_id ? `/review#${r.email_id}` : `/company/${r.id}` } });
+    else if (st.key === 'ready') items.push({ ...base, priority: 2, kind: 'review', title: `Email to ${r.name} is ready`, detail: r.subject || st.detail, action: { label: 'Review', href: r.email_id ? `/review#${r.email_id}` : `/company/${r.id}` } });
     else if (st.key === 'followup') items.push({ ...base, priority: 3, kind: 'followup', title: `Follow-up for ${r.name}`, detail: st.detail, action: { label: 'Review', href: `/company/${r.id}` } });
     else if (st.key === 'error') items.push({ ...base, priority: 4, kind: 'error', title: `${r.name}: something went wrong`, detail: st.detail, action: { label: 'Retry', api: `/api/companies/${r.id}/retry` } });
     else if (st.key === 'needs_website') items.push({ ...base, priority: 5, kind: 'website', title: `Set ${r.name}'s website`, detail: st.detail, action: { label: 'Set website', href: `/company/${r.id}` } });
@@ -134,6 +141,7 @@ export function mountViews(app, { wrap, idParam, COLUMNS }) {
       },
       spend: { ...money, dailyBudgetUsd: settings.dailyBudgetUsd, monthlyBudgetUsd: settings.monthlyBudgetUsd },
       send: await sendStatus(),
+      review: await reviewCounts(),
       needs: needsYou(rows),
       counts,
       columns: COLUMNS.map((col) => ({ key: col.key, title: col.title, items: rows.filter((r) => col.stages.includes(r.stage)) })),

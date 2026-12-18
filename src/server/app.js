@@ -27,6 +27,10 @@ import { startAuth, finishAuth, oauthConfigured } from '../providers/gmail/googl
 import { log } from '../lib/log.js';
 import { mountViews, companyRows, startCompany } from './views.js';
 import { signature, loadProfile } from '../lib/profile.js';
+import { autoFixEmail, fixEstimate, withinDailyBudget } from '../pipeline/autofix.js';
+import { findWebsiteNow } from '../pipeline/website.js';
+import { mountEmailRoutes } from './emails.js';
+import { sourceNotes } from '../sources/jobapis.js';
 
 const safeSignature = () => { try { return signature(); } catch { return ''; } };
 
@@ -156,6 +160,8 @@ export function createApp() {
   app.get('/company/:id', (_req, res) => res.sendFile(path.join(PUBLIC, 'company.html')));
   app.get('/settings', (_req, res) => res.sendFile(path.join(PUBLIC, 'settings.html')));
   app.get('/activity', (_req, res) => res.sendFile(path.join(PUBLIC, 'activity.html')));
+  app.get('/emails', (_req, res) => res.sendFile(path.join(PUBLIC, 'emails.html')));
+  app.get('/review', (_req, res) => res.sendFile(path.join(PUBLIC, 'review.html')));
 
   app.get('/oauth/google/start', wrap(async (_req, res) => {
     if (config.mockMode) return res.redirect('/settings?gmail=mock');
@@ -215,7 +221,7 @@ export function createApp() {
     res.json({
       company, mode, gmail: await gmail.status(),
       jobPosts: posts.rows, research: brief.rows[0] || null, contacts: contacts.rows, emails: emails.rows, events: events.rows,
-      people, send, sendStatus: sendNow, fromEmail: config.fromEmail,
+      people, send, sendStatus: sendNow, fromEmail: config.fromEmail, fixEstimate: await fixEstimate(),
       cost_usd: costs.reduce((a, r) => a + r.usd, 0), usd_to_inr: USD_TO_INR,
       signature: safeSignature(),
     });
@@ -255,6 +261,11 @@ export function createApp() {
     const website = String(req.body?.website || '').trim();
     if (!website) throw Object.assign(new Error('Enter the company website'), { status: 400 });
     res.json(await setCompanyDomain(id, { website, how: 'set by Kartik' }));
+  }));
+
+  // One click: look for the website again, with one web search for this company.
+  app.post('/api/companies/:id/find-website', wrap(async (req, res) => {
+    res.json(await findWebsiteNow(idParam(req), { canSpend: async (worst) => withinDailyBudget(worst) }));
   }));
 
   app.post('/api/companies/:id/contact', wrap(async (req, res) => {
@@ -335,6 +346,11 @@ export function createApp() {
     res.json({ ok: true, ...out });
   }));
   app.post('/api/emails/:id/send/cancel', wrap(async (req, res) => res.json(await cancelSend(idParam(req)))));
+  // One click: rewrite an unsent email that fails the current rules (writer + checker, within today's budget).
+  app.post('/api/emails/:id/autofix', wrap(async (req, res) => {
+    const email = await autoFixEmail(idParam(req), { maxAttempts: 2 });
+    res.json({ ok: true, email });
+  }));
   app.post('/api/emails/:id/reviewed', wrap(async (req, res) => res.json(await markReviewed(idParam(req)))));
   app.post('/api/send/resume', wrap(async (_req, res) => res.json(await resumeSending())));
   app.get('/api/send/status', wrap(async (_req, res) => res.json(await sendStatus())));
@@ -365,6 +381,7 @@ export function createApp() {
       send: await sendStatus(),
       alertsHelp: ALERTS_HELP,
       icpRuleLabels: ICP_RULE_LABELS,
+      jobApis: sourceNotes(),
     });
   }));
 
@@ -426,6 +443,7 @@ export function createApp() {
   }));
 
   mountViews(app, { wrap, idParam, COLUMNS });
+  mountEmailRoutes(app, { wrap, idParam });
 
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));
   // eslint-disable-next-line no-unused-vars
