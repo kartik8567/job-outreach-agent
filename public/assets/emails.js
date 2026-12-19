@@ -1,6 +1,6 @@
 // Emails: every email in exactly one category (tab), with counts. Status updates live while something is queued or sending.
 // There is no "send all": each send is its own click (here, on the review screen or the company page).
-import { el, icon, api, header, modeChips, skeleton, emptyState, pageHeader, badge, fmtDate, fmtTime, act, toast, categoryBadge, CATEGORY_ORDER, STALE_DRAFT_TEXT } from './app.js?v=20261219a';
+import { el, icon, api, header, modeChips, skeleton, emptyState, pageHeader, badge, fmtDate, fmtTime, act, toast, categoryBadge, CATEGORY_ORDER, STALE_DRAFT_TEXT } from './app.js?v=20261219b';
 
 const chips = header('emails');
 const main = document.getElementById('main');

@@ -246,7 +246,7 @@ test('the website prompt shows where the company really came from', () => {
 });
 
 test('ICP settings validate and round-trip', async () => {
-  await assert.rejects(saveSettings({ icpThreshold: 120 }), /0-100/);
+  await assert.rejects(saveSettings({ icpThreshold: 120 }), /from 0 to 100/);
   await assert.rejects(saveSettings({ icpRules: { nope: 'x' } }), /Unknown ICP rule list/);
   const s = await saveSettings({ icpThreshold: 70, icpRules: { places: 'Pune, Noida' }, researchMode: 'lean' });
   assert.equal(s.icpThreshold, 70);

@@ -39,8 +39,10 @@ main:focus { outline: none; }
 @media (max-width: 575.98px) {
   .brand-word, .signout-text { display: none; }
   .app-navbar .navbar-brand { margin-inline-end: .25rem; }
-  .app-navbar .nav-link { padding-inline: .5rem; }
-  .app-navbar .nav-link-icon { display: none; }
+  .app-navbar .nav-link { padding-inline: .625rem; }
+  /* Phones: icons only (the label stays for screen readers), so all five pages and Sign out fit */
+  .app-navbar .nav-link-icon { display: inline-flex; margin: 0; }
+  .app-navbar .nav-link-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 
 /* ---------- page header */

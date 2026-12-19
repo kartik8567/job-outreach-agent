@@ -112,8 +112,8 @@ const STAGE_WORDS = {
 export function timeline(events) {
   const out = [];
   for (const e of [...events].sort((a, b) => new Date(a.created_at) - new Date(b.created_at))) {
-    if (e.kind === 'discovered') out.push({ at: e.created_at, label: 'Found', detail: `via ${e.detail?.source || 'search'}` });
-    else if (e.kind === 'stage') out.push({ at: e.created_at, label: STAGE_WORDS[e.detail?.stage] || e.detail?.stage, detail: e.detail?.by === 'kartik' ? 'by you' : null });
+    if (e.kind === 'discovered') out.push({ at: e.created_at, label: e.detail?.source === 'manual' ? 'Added by you' : 'Found', detail: e.detail?.source === 'manual' ? null : `via ${e.detail?.source || 'search'}` });
+    else if (e.kind === 'stage') out.push({ at: e.created_at, label: STAGE_WORDS[e.detail?.stage] || e.detail?.stage, detail: e.detail?.by === 'kartik' && !/by you/.test(STAGE_WORDS[e.detail?.stage] || '') ? 'by you' : null });
     else if (e.kind === 'error') out.push({ at: e.created_at, label: 'Error', detail: plainError(e.detail?.error), tone: 'bad' });
     else if (e.kind === 'resume_tailored') out.push({ at: e.created_at, label: 'Resume tailored', detail: e.detail?.error ? `failed: ${e.detail.error}` : `${e.detail?.changes ?? 0} changes, ${e.detail?.pages ?? '?'} pages` });
     else if (e.kind === 'eml_exported') out.push({ at: e.created_at, label: 'Downloaded .eml', detail: null });
@@ -127,6 +127,32 @@ export function timeline(events) {
     else if (e.kind === 'lead_after_contact') out.push({ at: e.created_at, label: 'Found again, already emailed', detail: e.detail?.note || null });
     else if (e.kind === 'email_freefix') out.push({ at: e.created_at, label: 'Fixed for free (code only)', detail: `${(e.detail?.changes || []).length + (e.detail?.resolved || []).length} change(s)` });
     else if (e.kind === 'email_autofix') out.push({ at: e.created_at, label: 'Rewritten with AI', detail: 'a fact problem was left after the free fix' });
+    else if (e.kind === 'icp') out.push({ at: e.created_at, label: 'Fit check', detail: e.detail?.pass ? `fit score ${e.detail?.score ?? '?'} of 100, a fit` : `fit score ${e.detail?.score ?? '?'} of 100, not a fit` });
+    else if (e.kind === 'icp_error') out.push({ at: e.created_at, label: 'Fit check failed', detail: plainError(e.detail?.error), tone: 'bad' });
+    else if (e.kind === 'deep_research') out.push({ at: e.created_at, label: 'Deeper research started', detail: null });
+    else if (e.kind === 'draft_error') out.push({ at: e.created_at, label: 'Could not save the Gmail draft', detail: plainError(e.detail?.error), tone: 'bad' });
+    else if (e.kind === 'email_rechecked') out.push({ at: e.created_at, label: 'Facts checked again', detail: e.detail?.needs_review ? 'still needs a look' : 'all clear' });
+    else if (e.kind === 'email_regenerate') out.push({ at: e.created_at, label: 'Email rewritten', detail: `attempt ${e.detail?.attempt ?? '?'}` });
+    else if (e.kind === 'email_skipped_icp') out.push({ at: e.created_at, label: 'Email set aside: not a fit', detail: e.detail?.reason || null });
+    else if (e.kind === 'fetch_error') out.push({ at: e.created_at, label: 'A page would not load', detail: e.detail?.url || null });
+    else if (e.kind === 'robots_blocked') out.push({ at: e.created_at, label: 'A page asked not to be read', detail: e.detail?.url || null });
+    else if (e.kind === 'followup_sent') out.push({ at: e.created_at, label: 'Follow-up sent from the dashboard', detail: null });
+    else if (e.kind === 'founders_error') out.push({ at: e.created_at, label: 'Could not look up the founders', detail: plainError(e.detail?.error), tone: 'bad' });
+    else if (e.kind === 'renamed') out.push({ at: e.created_at, label: 'Name cleaned up', detail: e.detail?.from && e.detail?.to ? `"${e.detail.from}" to "${e.detail.to}"` : null });
+    else if (e.kind === 'resume_choice') out.push({ at: e.created_at, label: e.detail?.tailored ? 'Chose the tailored resume' : 'Chose the base resume', detail: 'by you' });
+    else if (e.kind === 'resume_error') out.push({ at: e.created_at, label: 'Resume could not be tailored', detail: plainError(e.detail?.error), tone: 'bad' });
+    else if (e.kind === 'resume_rebuilt') out.push({ at: e.created_at, label: 'Resume rebuilt', detail: null });
+    else if (e.kind === 'source_pass') out.push({ at: e.created_at, label: 'Checked a job source', detail: `${e.detail?.source || 'source'}: ${e.detail?.posts ?? 0} posts` });
+    else if (e.kind === 'website_search') out.push({ at: e.created_at, label: e.detail?.found ? 'Website found' : 'Website not found', detail: e.detail?.found || null });
+    else if (e.kind === 'suppressed') out.push({ at: e.created_at, label: 'Put on the do-not-contact list', detail: e.detail?.reason || null });
+    else if (e.kind === 'contact_unverified') out.push({ at: e.created_at, label: 'Contact seen in search', detail: null });
+    else if (e.kind === 'contact_rejected') out.push({ at: e.created_at, label: 'Contact rejected', detail: e.detail?.reason || null });
+    else if (e.kind === 'send_cancelled') out.push({ at: e.created_at, label: 'Send cancelled', detail: 'by you' });
+    else if (e.kind === 'sending_paused') out.push({ at: e.created_at, label: 'Sending paused', detail: e.detail?.reason || null, tone: 'bad' });
+    else if (e.kind === 'sending_resumed') out.push({ at: e.created_at, label: 'Sending resumed', detail: null });
+    else if (e.kind === 'mock_send') out.push({ at: e.created_at, label: 'Sent (demo)', detail: null });
+    else if (e.kind === 'mock_reply') out.push({ at: e.created_at, label: 'Reply (demo)', detail: null });
+    else if (e.kind === 'email_ready') out.push({ at: e.created_at, label: 'Marked ready to send', detail: 'by you' });
     else if (e.kind === 'send_held') out.push({ at: e.created_at, label: 'Send held', detail: e.detail?.reason || null, tone: 'bad' });
   }
   return out;

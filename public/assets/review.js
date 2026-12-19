@@ -1,7 +1,7 @@
 // Review queue: one email at a time with its tailored resume and why the company was chosen.
 // Send (one click, then the next email), Save & next, Skip (with undo), Edit inline. Keys: S send, N next, E edit, K skip.
 // Each send is its own click; there is no bulk send.
-import { el, icon, api, header, modeChips, skeleton, emptyState, badge, act, toast, disable, fmtTime, statusPill, fixControls, freeFixMessage, STALE_DRAFT_TEXT } from './app.js?v=20261219a';
+import { el, icon, api, header, modeChips, skeleton, emptyState, badge, act, toast, disable, fmtTime, statusPill, fixControls, freeFixMessage, STALE_DRAFT_TEXT } from './app.js?v=20261219b';
 
 const chips = header('review');
 const main = document.getElementById('main');
@@ -69,6 +69,7 @@ function whyCard() {
 function emailCard() {
   const e = email();
   const v = D.send?.[e.id] || {};
+  const inGmail = e.status === 'drafted';
   const subject = el('input', { class: 'form-control mb-2', value: e.subject, 'aria-label': 'Subject', id: 'rv-subject' });
   const body = el('textarea', { class: 'form-control font-monospace', rows: 16, 'aria-label': 'Email body', id: 'rv-body' });
   body.value = e.body;
@@ -87,12 +88,15 @@ function emailCard() {
       el('div', {}, el('h2', { class: 'card-title mb-0', text: D.company.name }), el('div', { class: 'small text-secondary', text: `To ${e.to_email || 'no contact yet'}` })),
       el('div', { class: 'ms-auto d-flex gap-2 align-items-center' }, statusPill(D.company.status || null), e.stale_gmail_draft ? badge('yellow', STALE_DRAFT_TEXT, { iconName: 'alert', title: 'The app never edits or deletes Gmail drafts; delete the old one in Gmail' }) : null)),
     el('div', { class: 'card-body' }, view,
+      inGmail ? el('p', { class: 'small text-secondary mt-2 mb-0', text: 'Already saved as a draft in your Gmail. Send sends it as it is there, with any edits you made in Gmail.' }) : null,
       blocked ? el('div', { class: 'alert alert-warning mt-3 mb-0' }, el('div', { class: 'fw-medium', text: v.reason || 'Cannot send yet' }),
+        v.code === 'paused' ? el('a', { class: 'btn btn-sm mt-2', href: '/settings#sending' }, 'Open Settings to resume') : null,
         flagged.length ? el('ul', { class: 'mb-0 mt-1 small' }, flagged.slice(0, 6).map((t) => el('li', { text: t }))) : null) : null),
     el('div', { class: 'card-footer d-flex flex-wrap gap-2' },
       sendBtn, ...fix,
       el('button', { type: 'button', class: 'btn', onclick: (ev) => saveNext(ev.currentTarget) }, icon('check'), editing ? 'Save & next' : 'Looks good, next'),
-      el('button', { type: 'button', class: 'btn', onclick: () => toggleEdit() }, icon('edit'), editing ? 'Stop editing' : 'Edit'),
+      inGmail ? el('a', { class: 'btn', href: 'https://mail.google.com/mail/u/0/#drafts', target: '_blank', rel: 'noopener noreferrer', title: 'Already a Gmail draft: edit it in Gmail. Send sends it as it is there.' }, icon('external'), 'Edit in Gmail')
+        : el('button', { type: 'button', class: 'btn', onclick: () => toggleEdit() }, icon('edit'), editing ? 'Stop editing' : 'Edit'),
       el('span', { class: 'ms-auto' }),
       el('button', { type: 'button', class: 'btn btn-ghost-danger', onclick: (ev) => skip(ev.currentTarget) }, icon('skip'), 'Skip')));
 }
@@ -145,7 +149,10 @@ async function advance() {
   await show(i >= 0 ? i + 1 : pos);
 }
 
-function toggleEdit() { editing = !editing; render(); }
+function toggleEdit() {
+  if (email()?.status === 'drafted') { toast('This one is already a Gmail draft. Edit it in Gmail.', { tone: 'info' }); return; }
+  editing = !editing; render();
+}
 
 async function saveIfEdited() {
   if (!editing) return true;

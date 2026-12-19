@@ -1,6 +1,6 @@
 // Review screen for one company: email editor with live rule checks, why this company, the tailored resume, history.
-import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce, fixControls, freeFixMessage, categoryBadge, STALE_DRAFT_TEXT } from './app.js?v=20261219a';
-import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261219a';
+import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce, fixControls, freeFixMessage, categoryBadge, STALE_DRAFT_TEXT } from './app.js?v=20261219b';
+import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261219b';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -63,7 +63,7 @@ function head() {
         el('h1', { class: 'page-title', text: c.name }),
         el('div', { class: 'review-meta' },
           statusPill(S.status, { large: true }),
-          initialEmail() ? categoryOf(initialEmail()) : null,
+          initialEmail() && D.categories?.[initialEmail().id]?.label !== S.status.label ? categoryOf(initialEmail()) : null,
           c.website ? el('span', { class: 'd-inline-flex align-items-center gap-1' }, icon('globe', 'icon icon-sm'), extLink(c.website, hostOf(c.website))) : el('span', { text: 'No website yet' }),
           post ? el('span', { class: 'd-inline-flex align-items-center gap-1' }, icon('briefcase', 'icon icon-sm'), post.title + (post.location ? `, ${post.location}` : '')) : null,
           el('span', { class: 'd-inline-flex align-items-center gap-1', title: 'API spend on this company' }, icon('wallet', 'icon icon-sm'), `${usd(D.cost_usd)} (${inr(D.cost_usd, D.usd_to_inr)})`))),
@@ -112,7 +112,7 @@ function banners() {
         : `This looks like the same company (${c.why}). Sending to it again is blocked.`,
       mine ? null : el('a', { class: 'btn btn-sm btn-primary', href: `/company/${c.company_id}` }, 'Open that email')));
   }
-  if (D.sendStatus?.paused) {
+  if (D.sendStatus?.paused && !c && !['sent', 'replied', 'interview', 'rejected', 'skipped', 'suppressed'].includes(D.company.stage)) {
     out.push(banner('bad', 'alert', 'Sending is paused', `${D.sendStatus.paused.reason || 'A bounce was detected'}. Nothing is sent until you resume it in Settings.`,
       el('a', { class: 'btn btn-sm', href: '/settings#sending' }, 'Open Settings')));
   }
@@ -373,7 +373,7 @@ function actionsBar(email) {
     if (D.mode === 'mock') bar.append(el('button', { type: 'button', class: 'btn btn-sm btn-ghost-secondary', onclick: (e) => mockAct(e.currentTarget, 'simulate-reply', {}, 'Reply simulated (demo)') }, 'Simulate reply (demo)'));
   }
   bar.append(el('span', { class: 'spacer' }));
-  if (!['skipped', 'suppressed', 'interview', 'rejected'].includes(D.company.stage)) {
+  if (!['skipped', 'suppressed', 'interview', 'rejected', 'sent', 'replied'].includes(D.company.stage) && !email?.sent_at) {
     bar.append(el('button', { type: 'button', class: 'btn btn-sm btn-ghost-danger', onclick: (e) => skip(e.currentTarget) }, icon('skip'), 'Not a fit'));
   }
   return bar;
@@ -450,6 +450,11 @@ function contactBlock() {
 
 function checkerBlock(ch) {
   const claims = ch.claims || [];
+  const sent = !!initialEmail()?.sent_at;
+  if (sent) {
+    return el('details', { class: 'small' }, el('summary', { class: 'subheader', style: 'cursor:pointer', text: `Fact check before sending (${claims.filter((c) => c.verified).length} of ${claims.length} claims backed)` }),
+      el('ul', { class: 'claims small mt-2' }, claims.map((c) => el('li', { class: c.verified ? 'ok' : 'no' }, icon(c.verified ? 'check' : 'x'), el('div', { text: c.claim })))));
+  }
   return el('div', {},
     el('div', { class: 'subheader d-flex align-items-center gap-2' }, 'Fact check', ch.passed ? badge('green', 'Passed', { iconName: 'check' }) : badge('yellow', 'Flagged', { iconName: 'alert' })),
     ch.edited_by_user ? el('p', { class: 'small text-secondary', text: 'You edited the email after the fact check. Rules are re-checked live; claims you added are not.' }) : null,

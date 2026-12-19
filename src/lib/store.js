@@ -90,7 +90,7 @@ export async function saveSettings(patch) {
   }
   if (patch.dailyLimit != null) {
     const n = Number(patch.dailyLimit);
-    if (!Number.isInteger(n) || n < 0 || n > 50) throw new Error('Daily limit must be 0-50');
+    if (!Number.isInteger(n) || n < 0 || n > 50) throw new Error('Companies per day must be a whole number from 0 to 50');
     clean.dailyLimit = n;
   }
   if (patch.alertPlatforms != null) {
@@ -102,7 +102,7 @@ export async function saveSettings(patch) {
   }
   if (patch.fundedPerDay != null) {
     const n = Number(patch.fundedPerDay);
-    if (!Number.isInteger(n) || n < 0 || n > 50) throw new Error('Funded startups per day must be 0-50');
+    if (!Number.isInteger(n) || n < 0 || n > 50) throw new Error('Recently funded per day must be a whole number from 0 to 50');
     clean.fundedPerDay = n;
   }
   if (patch.sendCapPerDay !== undefined) {
@@ -110,8 +110,8 @@ export async function saveSettings(patch) {
     if (patch.sendCapPerDay === null || patch.sendCapPerDay === '' || patch.sendCapPerDay === 'auto') clean.sendCapPerDay = null;
     else {
       const n = Number(patch.sendCapPerDay);
-      if (!Number.isInteger(n) || n < 0) throw new Error('Send cap must be a whole number');
-      if (n > config.send.hardMaxFromDashboard) throw new Error(`Send cap can be at most ${config.send.hardMaxFromDashboard} a day here`);
+      if (!Number.isInteger(n) || n < 0) throw new Error('Your daily limit must be a whole number, for example 25');
+      if (n > config.send.hardMaxFromDashboard) throw new Error(`Your daily limit can be at most ${config.send.hardMaxFromDashboard} emails a day`);
       clean.sendCapPerDay = n;
     }
   }
@@ -121,11 +121,11 @@ export async function saveSettings(patch) {
   }
   if (patch.followupDays != null) {
     const n = Number(patch.followupDays);
-    if (!Number.isInteger(n) || n < 2 || n > 30) throw new Error('Follow-up days must be 2-30');
+    if (!Number.isInteger(n) || n < 2 || n > 30) throw new Error('Follow up after must be a whole number of days from 2 to 30');
     clean.followupDays = n;
   }
   if (patch.scheduleTime != null) {
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(patch.scheduleTime)) throw new Error('Schedule time must be HH:MM');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(patch.scheduleTime)) throw new Error('Daily run time must look like 09:00 (24-hour clock)');
     clean.scheduleTime = patch.scheduleTime;
   }
   if (patch.researchMode != null) {
@@ -135,7 +135,7 @@ export async function saveSettings(patch) {
   }
   if (patch.icpThreshold != null) {
     const n = Number(patch.icpThreshold);
-    if (!Number.isInteger(n) || n < 0 || n > 100) throw new Error('ICP threshold must be a whole number 0-100');
+    if (!Number.isInteger(n) || n < 0 || n > 100) throw new Error('Research only at or above must be a whole number from 0 to 100');
     clean.icpThreshold = n;
   }
   if (patch.allowWebsiteSearch !== undefined) {
@@ -156,7 +156,7 @@ export async function saveSettings(patch) {
   for (const k of ['dailyBudgetUsd', 'monthlyBudgetUsd']) {
     if (patch[k] != null) {
       const n = Number(patch[k]);
-      if (!Number.isFinite(n) || n < 0 || n > 1000) throw new Error('Budgets must be between $0 and $1000');
+      if (!Number.isFinite(n) || n < 0 || n > 1000) throw new Error('Budgets must be a number between $0 and $1000');
       clean[k] = Math.round(n * 100) / 100;
     }
   }
@@ -164,7 +164,7 @@ export async function saveSettings(patch) {
     if (patch[k] != null) {
       const arr = (Array.isArray(patch[k]) ? patch[k] : String(patch[k]).split(/\n|,/))
         .map((x) => String(x).trim()).filter(Boolean).slice(0, 30);
-      if (!arr.length) throw new Error(`${k} cannot be empty`);
+      if (!arr.length) throw new Error(`${k === 'targetRoles' ? 'Target roles' : 'Locations'} cannot be empty: add at least one line`);
       clean[k] = arr;
     }
   }

@@ -111,7 +111,12 @@ export async function api(method, url, body) {
   } catch {
     throw new Error('Could not reach the app. Is it running?');
   }
-  if (res.status === 401) { location.href = '/login'; throw new Error('Signed out'); }
+  if (res.status === 401) {
+    // Session expired: sign in again and come back to this page.
+    const here = location.pathname + location.search + location.hash;
+    location.href = `/login?expired=1${here !== '/' ? `&next=${encodeURIComponent(here)}` : ''}`;
+    throw new Error('Signed out');
+  }
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(json.error || `Request failed (${res.status})`), { status: res.status });
   return json;
@@ -385,7 +390,7 @@ export function header(active, { livePill = true } = {}) {
   const bar = el('header', { class: 'navbar navbar-expand d-print-none app-navbar' }, el('div', { class: 'container-xl' },
     el('a', { href: '/', class: 'navbar-brand', 'aria-label': 'Job Outreach home' }, el('span', { class: 'brand-mark' }, icon('send')), el('span', { class: 'brand-word', text: 'Job Outreach' })),
     el('nav', { 'aria-label': 'Main' }, el('ul', { class: 'navbar-nav' }, nav.map(([href, label, key, ic]) => el('li', { class: `nav-item${key === active ? ' active' : ''}` },
-      el('a', { class: 'nav-link', href, 'aria-current': key === active ? 'page' : null }, el('span', { class: 'nav-link-icon' }, icon(ic)), el('span', { class: 'nav-link-title', text: label })))))),
+      el('a', { class: 'nav-link', href, title: label, 'aria-current': key === active ? 'page' : null }, el('span', { class: 'nav-link-icon' }, icon(ic)), el('span', { class: 'nav-link-title', text: label })))))),
     runPillEl = el('a', { class: 'badge run-pill bg-blue-lt', href: '/#run', hidden: true, role: 'status', 'aria-live': 'polite' }),
     chips,
     el('button', { class: 'btn btn-ghost-secondary btn-sm signout', type: 'button', title: 'Sign out', onclick: async () => { await api('POST', '/api/logout').catch(() => {}); location.href = '/login'; } },

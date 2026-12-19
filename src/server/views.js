@@ -158,11 +158,18 @@ export function mountViews(app, { wrap, idParam, COLUMNS }) {
     const { rows: [pt] } = await query(
       `SELECT COUNT(DISTINCT company_id)::int AS n FROM api_usage WHERE stage='research' AND (created_at AT TIME ZONE $1)::date = (now() AT TIME ZONE $1)::date`, [config.tz]);
     const money = await spend();
+    // A rejected key or an empty Anthropic account shows on Today in one plain sentence, until a call works again.
+    const { rows: [keyErr] } = await query(
+      `SELECT e.detail->>'error' AS error, e.created_at FROM events e
+       WHERE e.kind IN ('error', 'icp_error', 'resume_error', 'founders_error') AND e.created_at > now() - interval '24 hours'
+         AND e.detail->>'error' ~* '(401|authentication|invalid x-api-key|credit balance|billing|402)'
+         AND NOT EXISTS (SELECT 1 FROM api_usage u WHERE u.created_at > e.created_at)
+       ORDER BY e.id DESC LIMIT 1`);
     const counts = {};
     for (const r of rows) counts[r.status.key] = (counts[r.status.key] || 0) + 1;
     res.json({
       mode,
-      key: { mock: config.mockMode, set: !!config.anthropicApiKey },
+      key: { mock: config.mockMode, set: !!config.anthropicApiKey, problem: !config.mockMode && keyErr ? plainError(keyErr.error) : null },
       gmail: await gmail.status(),
       worker: await workerStatus(),
       run: {
@@ -216,7 +223,7 @@ export function mountViews(app, { wrap, idParam, COLUMNS }) {
       const kind = e.kind === 'stage' ? `stage:${e.detail?.stage}` : e.kind;
       d.counts[kind] = (d.counts[kind] || 0) + 1;
       const tl = timeline([e])[0];
-      const label = tl?.label || LABEL[e.kind] || e.kind.replace(/_/g, ' ');
+      const label = tl?.label || LABEL[e.kind] || (e.kind.charAt(0).toUpperCase() + e.kind.slice(1)).replace(/_/g, ' ');
       if (d.items.length < 60) d.items.push({ at: e.created_at, companyId: e.company_id, company: e.name, label, detail: tl?.detail || (e.kind === 'error' ? plainError(e.detail?.error) : null), tone: e.kind === 'error' ? 'bad' : null });
     }
     const out = [...map.values()].sort((a, b) => b.day.localeCompare(a.day)).map((d) => ({ ...d, companies: d.companies.size }));

@@ -55,7 +55,9 @@ export function logout(_req, res) {
 export function requireAuth(req, res, next) {
   if (!sessionOf(req)) {
     if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Not signed in' });
-    return res.redirect('/login');
+    // Back to the same page after signing in (a local path only).
+    const next = req.method === 'GET' && /^\/[^/\\]/.test(req.originalUrl) && req.originalUrl !== '/' ? `?next=${encodeURIComponent(req.originalUrl)}` : '';
+    return res.redirect(`/login${next}`);
   }
   if (req.method !== 'GET' && req.path.startsWith('/api/') && req.get('x-requested-with') !== 'fetch') {
     return res.status(403).json({ error: 'Missing request header' });

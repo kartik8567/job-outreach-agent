@@ -1,6 +1,6 @@
 // Today: replies first, one main button (Review N emails), the live run panel, one quiet status line, then three tabs
 // (To do, Sent, Replies) and a short "In progress" list in plain words. The full board is on /board.
-import { el, icon, api, header, modeChips, badge, toast, act, confirmDialog, formDialog, skeleton, emptyState, pageHeader, usd, inr, fmtTime, fmtDate, rel, withBusy, revealOnce, hostOf, setRunPill } from './app.js?v=20261219a';
+import { el, icon, api, header, modeChips, badge, toast, act, confirmDialog, formDialog, skeleton, emptyState, pageHeader, usd, inr, fmtTime, fmtDate, rel, withBusy, revealOnce, hostOf, setRunPill } from './app.js?v=20261219b';
 
 const chips = header('home', { livePill: false });
 const main = document.getElementById('main');
@@ -127,9 +127,11 @@ function statusLine(h) {
   const parts = [
     `Next run ${dueNow ? 'due now' : `${next.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${fmtTime(next)}`}`,
     h.send ? `Sent today ${h.send.sentToday} of ${h.send.cap}${h.send.queued ? ` (${h.send.queued} queued)` : ''}` : null,
-    `Spent today ${usd(h.spend.todayUsd)} (${inr(h.spend.todayUsd, h.spend.usdToInr)})`,
   ].filter(Boolean);
-  return el('div', { class: 'status-line text-secondary small mb-3' }, parts.join(' · '),
+  const over = h.spend.dailyBudgetUsd > 0 && h.spend.todayUsd > h.spend.dailyBudgetUsd;
+  const spent = el('span', { class: over ? 'text-danger fw-medium' : null, title: `Your daily budget is ${usd(h.spend.dailyBudgetUsd)} (Settings)` },
+    `Spent today ${usd(h.spend.todayUsd)} (${inr(h.spend.todayUsd, h.spend.usdToInr)})${over ? `, over your ${usd(h.spend.dailyBudgetUsd)} budget` : ''}`);
+  return el('div', { class: 'status-line text-secondary small mb-3' }, parts.join(' · '), ' · ', spent,
     el('span', { class: 'ms-auto d-flex gap-3' }, el('a', { href: '/board', text: 'Full board' }), el('a', { href: '/activity', text: 'Activity' })));
 }
 
@@ -143,6 +145,13 @@ function alerts(h) {
   if (!h.worker.alive) {
     out.push(el('div', { class: 'alert alert-warning', role: 'alert' }, el('div', { class: 'fw-bold', text: 'The worker is not running' }),
       el('div', { text: 'Daily runs and queued sends wait until it starts. Start it with: docker compose up -d worker' })));
+  }
+  if (!h.key.mock && !h.key.set) {
+    out.push(el('div', { class: 'alert alert-warning', role: 'alert' }, el('div', { class: 'fw-bold', text: 'The Claude API key is not set' }),
+      el('div', { text: 'Runs cannot check, research or write emails without it. Add ANTHROPIC_API_KEY to .env, then restart the app and worker.' })));
+  } else if (h.key.problem) {
+    out.push(el('div', { class: 'alert alert-danger', role: 'alert' }, el('div', { class: 'fw-bold', text: 'The Claude API stopped working' }),
+      el('div', { text: `${h.key.problem} Runs will fail until this is fixed.` })));
   }
   if (!h.gmail.connected && h.mode !== 'mock') {
     out.push(el('div', { class: 'alert alert-warning', role: 'alert' }, el('div', { class: 'fw-bold', text: 'Gmail is not connected' }),
@@ -350,7 +359,9 @@ async function loadLive() {
 }
 
 skeletonPage();
-load().then(loadLive);
+// Both requests start at once; the run panel fills in as soon as its answer arrives.
+const livePromise = loadLive();
+load().then(() => livePromise.then(renderLive));
 // While a run is going on, the lists refresh every 10 s so new emails appear; otherwise every 30 s.
 setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]')) load(); }, 10_000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); loadLive(); } });

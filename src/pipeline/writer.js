@@ -266,9 +266,10 @@ export async function writeEmail(companyId, { force = false, store = true, conta
 // Kartik edited the email on the company page: re-run the code rules (no LLM cost) and store.
 export async function saveEditedEmail(emailId, { subject, body }) {
   const { rows: [e] } = await query('SELECT * FROM emails WHERE id=$1', [emailId]);
-  if (!e) throw new Error('Email not found');
-  if (e.status !== 'ready') throw new Error('Already a Gmail draft; edit it in Gmail');
-  if (e.send_state === 'queued' || e.send_state === 'sending') throw new Error('This email is queued to send. Cancel the send before editing.');
+  if (!e) throw Object.assign(new Error('Email not found'), { status: 404 });
+  if (e.status === 'drafted') throw Object.assign(new Error('This email is already a draft in your Gmail. Edit it there; Send sends it as it is in Gmail.'), { status: 409 });
+  if (e.status !== 'ready') throw Object.assign(new Error('This email was already sent, so it cannot be edited'), { status: 409 });
+  if (e.send_state === 'queued' || e.send_state === 'sending') throw Object.assign(new Error('This email is queued to send. Cancel the send before editing.'), { status: 409 });
   const sig = signature(loadProfile());
   const { rows: [co] } = await query('SELECT track FROM companies WHERE id=$1', [e.company_id]);
   const rules = checkRules({ subject, body, signature: sig, kind: e.kind, track: co?.track || 'job' });

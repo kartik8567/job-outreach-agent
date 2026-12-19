@@ -69,3 +69,50 @@ Cost of the fixes: $0.
 11. **Chargze's old Gmail draft.** Email 10 was sent but its old Gmail draft still exists. It stays marked "Old Gmail draft, delete in Gmail" on the Sent tab so it is not sent from Gmail by mistake.
 
 Each fix has tests in `test/freefix.test.js`, `test/duplicates.test.js` or `test/review.test.js`.
+
+---
+
+# QA pass, 19 Dec 2026
+
+Every feature was walked through the way Kartik uses it, after the simpler Today page went in. Two places were used:
+
+- **Mock app** (`MOCK_MODE=1`, its own database, port 8219): everything that would send mail or spend money. `scripts/qa-walkthrough.js` repeats the walk-through as 48 scripted checks (it refuses to run against an app that is not in mock mode). All 48 pass.
+- **Tests:** `npm test`, 227 tests, all pass (4 new in `test/qa.test.js` for the bugs below).
+- **Live app** (127.0.0.1:8209): read-only. Pages, timings and screenshots on the real data. Nothing was sent, no Gmail draft was made, and no paid model call was made.
+
+Screenshots are in `docs/screenshots/qa-19dec/` (1536x730, 1366x768, 390x844 and dark mode).
+
+## Walk-through
+
+| Area | What was done | Result |
+|---|---|---|
+| Sign in | Wrong password, right password, opening a page with no session, a session that ran out mid-page | Wrong password: "That password is not right." A page opened without a session now goes to sign-in **and back to that page** afterwards; an expired session says "You were signed out. Sign in again to carry on where you were." (was: dropped on Today with no message) |
+| Today | Replies first, one Review button, quiet status line, To do / Sent / Replies tabs, In progress list | Pass. The spend in the status line turns red with "over your $x budget" when today's spend passes the daily budget (the simpler page had lost this) |
+| Run now | Press Run now, press it again, watch the panel to the end | The panel shows at once; a second press shows the same run; every step goes running → done; summary "Done in 6 s: 2 emails ready for you, 2 not a fit." with a Start reviewing button; the feed is plain sentences |
+| Review queue | Open, read, edit, Send, Send again, Skip, Undo, keys S/N/E/K, empty state | Send moves to the next email by itself; Send twice sends once; Skip + Undo restore the email. **Bug:** editing an email that is already a Gmail draft crashed with a server error on Save or Send. Now the Edit button is "Edit in Gmail" for those, with a line saying Send sends the Gmail draft as it is, and the server answers a clear 409 |
+| Emails | Every tab, counts against the database, labels, Sent time + address, follow-up after 6 days (mock clock) | Counts on Today = Emails = database. A sent email marked 7 days old moves to Follow-up due. Sent rows show time and address |
+| Company page | Why picked, score and reasons, research notes, contact + Edit contact, website, Not a fit / It is a fit, resume preview + PDF, history, "Already emailed" banner | **Bugs fixed:** two "Replied" badges; "Sending is paused" shown on a company that already replied; a "Not a fit" button on companies already emailed; a red "Flagged" fact check on an email that was already sent (now a collapsed "Fact check before sending" line); "Sent by you by you" in the history |
+| Add company | By name + website, a company already emailed, a junk name, a job-board link | Already emailed: "Already emailed X on D (to addr). Open that email." and nothing new is made. Junk names and job-board links get one plain sentence |
+| Settings | Every field with bad values, then a good save | Messages now name the field as it is labelled, e.g. "Your daily limit can be at most 25 emails a day", "Daily run time must look like 09:00 (24-hour clock)", "Research only at or above must be a whole number from 0 to 100" (were "Send cap…", "Schedule time must be HH:MM", "ICP threshold…"). A little space added under the sending summary so "Your daily limit" no longer touches it |
+| Activity | Read the last 14 days as a non-engineer | **Bug:** raw event names ("icp", "email rechecked", "website search", "renamed"…) showed for 18 kinds of event. Every event the app records now has a plain label ("Fit check: fit score 52 of 100, not a fit", "Name cleaned up", "Website not found", "A page would not load"…); a test fails if a new event is added without one. Companies added by hand read "Added by you", not "Found: via manual" |
+| Errors | Worker stopped, API key missing / rejected / out of credit, spend over budget, Gmail disconnected, a site that will not load, a missing company | Worker stopped and Gmail disconnected already had an alert. **Added:** "The Claude API key is not set" and "The Claude API stopped working" (rejected key or no credit, until a call works again) on Today; spend over budget in red. A site that will not load is "A page would not load" in the history; a missing company is a 404 with one sentence |
+| Phones | 390x844 on every page | **Bug:** the top bar cut off Settings and Sign out. On phones the menu now shows icons only (names stay for screen readers and as tooltips) |
+| Review: paused | Sending paused after a bounce | The message now has an "Open Settings to resume" button |
+| Speed | Time until each page is usable, on live data | Today was 1.7 s on the first load after a restart (the Gmail and model clients were built on the first request). They are now built at start-up. Steady state: every page usable in 0.1–0.8 s; APIs 20–230 ms |
+| Dark mode, 1366x768 | Today, Review, Emails, Activity, Settings, Company | No overlapping text, no layout jump |
+
+## Clicks for the main job
+
+Open the app → review → send 3 emails:
+
+| | Clicks |
+|---|---|
+| Before | 4: Review N emails, then Send three times (each Send opens the next email) |
+| After | 4, the same. Nothing left to cut: there is no confirm dialog, Send names the address on the button, and the next email opens by itself. With the keyboard it is 1 click and S S S |
+
+## Left for Kartik
+
+- **Sending is paused** after the bounce from hello@lawvek.ai (that address is now on the do-not-contact list). Resume it in Settings → Sending when ready; the Hevo and Plutas sends are queued behind it.
+- **Resume header:** the resume preview shows "Kartik" (no surname) and the contact email from the base resume. Check that this is what you want on every resume.
+- **Hunar.AI (email 38)** is in "Needs a small fix": a funded-startup email must not say a job post exists ("Your post"). Edit that line or press Fix.
+- **Old Gmail drafts:** the app never edits or deletes Gmail drafts. Ones it marks "Old Gmail draft, delete in Gmail" should be deleted there.

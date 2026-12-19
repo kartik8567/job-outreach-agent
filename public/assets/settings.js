@@ -1,5 +1,5 @@
 // Settings: Gmail, schedule and limits, targets, models and budget, resume, do-not-contact list.
-import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, pageHeader, badge, statusDot, usd, inr, fmtDate, meter, revealOnce } from './app.js?v=20261219a';
+import { el, icon, api, header, modeChips, toast, act, confirmDialog, withBusy, skeleton, emptyState, pageHeader, badge, statusDot, usd, inr, fmtDate, meter, revealOnce } from './app.js?v=20261219b';
 
 const chips = header('settings');
 const main = document.getElementById('main');
@@ -82,7 +82,7 @@ function gmailSection() {
     body.push(alertBox('info', 'info', 'Demo mailbox', 'In demo mode drafts go to a pretend mailbox inside the app. Add the API key and Google OAuth client to .env to use your real Gmail (docs/GMAIL_SETUP.md).'));
   } else if (g.connected) {
     const left = g.testingExpiresAt ? Math.ceil((new Date(g.testingExpiresAt) - Date.now()) / 86400_000) : null;
-    body.push(el('dl', { class: 'kv' },
+    body.push(el('dl', { class: 'kv mb-3' },
       el('dt', { text: 'Status' }), el('dd', {}, statusDot('green', 'Connected')),
       el('dt', { text: 'Account' }), el('dd', { text: g.email || '' }),
       el('dt', { text: 'Connected' }), el('dd', { text: fmtDate(g.connectedAt) }),
@@ -147,7 +147,7 @@ function sendingSection() {
     body.push(alertBox('danger', 'alert', 'Sending is paused', `${st.paused.reason || 'A bounce or delivery failure was detected'} (${fmtDate(st.paused.at)}). The address is on the do-not-contact list. Check your Gmail inbox, then resume.`,
       el('button', { type: 'button', class: 'btn btn-sm btn-primary', onclick: (e) => resume(e.currentTarget) }, icon('play'), 'Resume sending')));
   }
-  body.push(el('dl', { class: 'kv' },
+  body.push(el('dl', { class: 'kv mb-3' },
     el('dt', { text: 'Today' }), el('dd', {}, `${st.sentToday ?? 0} of ${st.cap ?? 0} sent`, st.queued ? `, ${st.queued} queued` : '', ' ', meter(st.sentToday || 0, st.cap || 0, { title: 'Sent today vs limit' })),
     el('dt', { text: 'Warm-up' }), el('dd', {}, st.warmup
       ? [st.firstSentAt ? `On. Week ${st.week} since your first send (${fmtDate(st.firstSentAt)}). ` : 'On. Week 1 starts with your first send. ', el('span', { class: 'text-secondary', text: steps })]
