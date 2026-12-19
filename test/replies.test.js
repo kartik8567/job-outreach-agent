@@ -8,9 +8,11 @@ import { createGmailDraft } from '../src/pipeline/drafts.js';
 import { syncGmail } from '../src/pipeline/tracker.js';
 import { requestSend } from '../src/pipeline/send.js';
 import { saveEditedEmail, writeEmail } from '../src/pipeline/writer.js';
-import { replyText, saveOwnReplyDraft, processReply } from '../src/pipeline/replies.js';
+import { replyText, saveOwnReplyDraft, processReply, dropInventedAvailability } from '../src/pipeline/replies.js';
+import { isOpinionClaim } from '../src/pipeline/checker.js';
 import { isSuppressed, saveSettings } from '../src/lib/store.js';
 import { REPLY_STYLE_EXAMPLE } from '../src/pipeline/prompts.js';
+import { checkRules } from '../src/pipeline/rules.js';
 import { createApp } from '../src/server/app.js';
 import { resetDb, useMocks, closeDb, query, companyId, stageOf } from './helpers.js';
 
@@ -49,6 +51,29 @@ test('reply text: quoted history, "On ... wrote:" and the signature are removed'
   assert.equal(replyText('Sure.\n\nSent from my iPhone'), 'Sure.');
   assert.equal(replyText('Ok\n\n-----Original Message-----\nFrom: x'), 'Ok');
   assert.equal(replyText('Yes\nFrom: Kartik <k@x.com>\nSent: Monday\n\nold text'), 'Yes');
+  // Zoho puts the quote header on the signature line.
+  assert.equal(replyText('Best regards,\nZainab Arif\nFounder, Starloom AI  ---- On Fri, 18 Dec 2026 16:34:44 +0500 Kartik Kuhar <k@x.com> wrote ----\n\n Hi Zainab,\nold text'),
+    'Best regards,\nZainab Arif\nFounder, Starloom AI');
+});
+
+test('a [fill in: ...] note does not count toward the reply word limit', () => {
+  const para = 'Thanks for writing back, it was good to hear about the engine and the plan for the connectors. ';
+  const body = `Hi Asha,\n\n${para.repeat(7)}\n\nOn the intro, [fill in: ${'yes or no and who to introduce, with a line of context '.repeat(3)}]\n\nWould a 15-minute call this week work?\n\nThanks,`;
+  const withNote = checkRules({ subject: 'Re: hello', body, kind: 'reply', replyKind: 'question' });
+  assert.ok(!withNote.issues.some((i) => i.rule === 'word_count'), JSON.stringify(withNote.issues));
+  const long = checkRules({ subject: 'Re: hello', body: body.replace(/\[fill in:[^\]]*\]/, para.repeat(3)), kind: 'reply', replyKind: 'question' });
+  assert.ok(long.issues.some((i) => i.rule === 'word_count'));
+});
+
+test('availability he never gave is dropped in code; a time they offered can be accepted; offers and views are not facts', () => {
+  assert.equal(dropInventedAvailability('Would a 15-minute call this week or next work? I\'m free most afternoons.\n\nThanks,', {}),
+    'Would a 15-minute call this week or next work?\n\nThanks,');
+  assert.equal(dropInventedAvailability('Happy to chat. I can start next month.', {}), 'Happy to chat.');
+  assert.equal(dropInventedAvailability('Thursday at 4 pm works, I am free then.', { proposed_times: ['Thursday 4 pm'] }), 'Thursday at 4 pm works, I am free then.');
+  assert.equal(dropInventedAvailability('I can start [fill in: earliest start date].', {}), 'I can start [fill in: earliest start date].');
+  assert.equal(isOpinionClaim({ about: 'candidate', kind: 'fact', claim: 'The sender offers to ask the team at 360 Digital Transformation about an intro.' }), true);
+  assert.equal(isOpinionClaim({ about: 'candidate', kind: 'fact', claim: 'The sender thinks silent Razorpay breaks are what Starloom should catch.' }), true);
+  assert.equal(isOpinionClaim({ about: 'candidate', kind: 'fact', claim: 'The sender built a Razorpay checkout integration.' }), false);
 });
 
 test('interested: the full reply is stored, a draft answer is ready for review, and nothing is sent', async () => {

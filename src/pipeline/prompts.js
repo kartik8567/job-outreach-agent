@@ -211,6 +211,10 @@ Facts:
 - Never make up salary, availability, a start date, interview times they did not offer, or a notice period. Write a
   clearly marked placeholder instead, in square brackets starting with "fill in", for example "[fill in: expected salary]",
   "[fill in: earliest start date]", "[fill in: notice period]", and list each one in fill_in. Kartik fills them in.
+- The same for anything else only Kartik knows that is not in the resume: whether he will introduce them to someone,
+  whether something broke or went wrong at his job, his plans, or other people's decisions. Do not say yes or no and do
+  not describe what happened: keep one short lead-in and put the answer itself in a placeholder, for example
+  "On the intro, [fill in: yes or no, and who]" or "On whether it ever broke, [fill in: what happened]". List each in fill_in.
 - If they asked for his resume, say it's attached (it is attached automatically). Otherwise attach and mention nothing.
 
 Return JSON: body (greeting to "Thanks,"), answered (each of their questions and how the draft answers it), fill_in.

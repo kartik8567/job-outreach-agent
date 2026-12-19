@@ -193,7 +193,9 @@ export function checkRules({ subject, body, signature, kind = 'initial', track =
     if (words > BODY_MAX_WORDS) issues.push({ rule: 'word_count', detail: `Body has ${words} words; maximum is ${BODY_MAX_WORDS}` });
   } else if (kind === 'reply') {
     const min = replyKind === 'rejection' ? REJECTION_MIN_WORDS : REPLY_MIN_WORDS;
-    if (words < min || words > REPLY_MAX_WORDS) issues.push({ rule: 'word_count', detail: `Reply has ${words} words; keep it between ${min} and ${REPLY_MAX_WORDS}` });
+    // A [fill in: ...] note is replaced by Kartik's own words, so it does not count toward the limit.
+    const replyWords = wordCount(text.replace(FILL_IN_RE, ''));
+    if (replyWords < min || replyWords > REPLY_MAX_WORDS) issues.push({ rule: 'word_count', detail: `Reply has ${replyWords} words; keep it between ${min} and ${REPLY_MAX_WORDS}` });
   } else if (words > FOLLOWUP_MAX_WORDS || words < 30) {
     issues.push({ rule: 'word_count', detail: `Follow-up has ${words} words; keep it between 30 and ${FOLLOWUP_MAX_WORDS}` });
   }

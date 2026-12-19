@@ -219,7 +219,10 @@ export function createApp() {
     const srcs = brief.rows[0]?.brief ? briefSourceSet(brief.rows[0].brief) : new Set();
     for (const p of posts.rows) if (p.url) srcs.add(cleanUrl(p.url));
     const prof = loadProfile();
-    for (const e of emails.rows) if (e.checker && e.kind !== 'reply') e.checker = refreshStoredChecker(e.checker, { profile: prof, sources: srcs, fundingUrl: company.funding?.url || null });
+    // An answer to their reply may also quote their message (source gmail:<message id>).
+    const replySrcs = new Set(srcs);
+    for (const r of (await query('SELECT gmail_message_id FROM replies WHERE company_id = $1', [id])).rows) replySrcs.add(`gmail:${r.gmail_message_id}`);
+    for (const e of emails.rows) if (e.checker) e.checker = refreshStoredChecker(e.checker, { profile: prof, sources: e.kind === 'reply' ? replySrcs : srcs, fundingUrl: company.funding?.url || null });
     const sendNow = await sendStatus();
     const send = {};
     for (const e of emails.rows) send[e.id] = await sendView({ ...e, domain: company.domain }, sendNow);

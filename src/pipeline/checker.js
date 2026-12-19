@@ -185,10 +185,14 @@ const CANDIDATE_FACT = /\b(built|led|worked (?:at|on|with)|interned|employed|deg
 // A claim is an opinion (not judged) when the checker says so or its wording is subjective, unless it names a number,
 // names a technology as something the sender has or did, or states a hard fact with no subjective wording.
 // (Technologies in sentences about the company are already checked against the brief by groundingIssues.)
-const SUGGESTION = /\?\s*$|^\s*(one thought|do you already|have you (thought|considered)|would it help|if not)\b|\b(suggests?|suggestion|proposes?|proposal|offers? to (help|build|start)|an idea|the idea of|asks whether|asks if|wonders whether|could start on|would love to help build|usually (hit|run into|struggle)|in (my|the) first 30 days|first 30 days)\b|^\s*p\.s\./i;
+const SUGGESTION = /\?\s*$|^\s*(one thought|do you already|have you (thought|considered)|would it help|if not)\b|\b(suggests?|suggestion|proposes?|proposal|offers? to (help|build|start|ask|introduce|check|connect|send|share)|(?:the sender|he|i) (?:thinks|believes|feels|finds)\b|an idea|the idea of|asks whether|asks if|wonders whether|could start on|would love to help build|usually (hit|run into|struggle)|in (my|the) first 30 days|first 30 days)\b|^\s*p\.s\./i;
+const OFFER = /\b(offers? to|will|'ll|would be (?:glad|happy) to|is (?:glad|happy) to)\s+(?:\w+\s+){0,2}?(ask|introduce|check|connect|send|share|let)\b/i;
 export function isOpinionClaim(c) {
   const t = String(c.claim || '');
   const hard = t.replace(ASKED_ROLE, '$1').replace(/\b(first|next) 30 days\b/gi, '$1 days');
+  // An offer to do something later ("offers to ask the team at 360 Digital Transformation") states nothing checkable,
+  // even when a name in it has a number.
+  if (OFFER.test(t) && !/\b(built|made|wrote|shipped|worked|used|led)\b/i.test(t)) return true;
   if (numbersIn(hard).some((n) => n !== '15')) return false;
   // An idea or a question to them is not a claim (its factual premise is listed separately by the checker).
   if (SUGGESTION.test(t) && !/\b(i|he|the sender) (built|made|wrote|shipped|worked|used|led)\b/i.test(t)) return true;

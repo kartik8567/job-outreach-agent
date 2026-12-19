@@ -40,7 +40,11 @@ export function parseFrom(from) {
 // Their new text: everything above the quoted history ("On ... wrote:", "-----Original Message-----", "From: ... Sent:"),
 // without quoted lines, the "-- " signature or "Sent from my iPhone".
 export function replyText(text) {
-  const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+  let raw = String(text || '').replace(/\r\n?/g, '\n');
+  // Zoho and some other clients put "---- On <date> <name> wrote ----" on the same line as the signature.
+  const inline = raw.search(/-{2,}\s*On\s[^\n]{5,250}?\swrote\s*:?\s*-{2,}/i);
+  if (inline >= 0) raw = raw.slice(0, inline);
+  const lines = raw.split('\n');
   const out = [];
   for (let i = 0; i < lines.length; i++) {
     const t = lines[i].trim();
@@ -88,10 +92,14 @@ async function recordThread(e, thread, self, stats) {
     const { rows: [r] } = await query(
       `INSERT INTO replies(company_id, email_id, gmail_message_id, gmail_thread_id, rfc_message_id, references_header,
          from_email, from_name, subject, received_at, body)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (gmail_message_id) DO NOTHING RETURNING id`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+       ON CONFLICT (gmail_message_id) DO UPDATE SET body = EXCLUDED.body, updated_at = now()
+         WHERE replies.state = 'new' AND replies.body IS DISTINCT FROM EXCLUDED.body
+       RETURNING id, (xmax = 0) AS inserted`,
       [e.company_id, e.id, m.id, e.gmail_thread_id, m.rfcMessageId || null, m.references || null, from.email, from.name,
         m.subject || null, m.date, body || '(no text)']);
-    if (r) {
+    // A reply not yet drafted is re-cleaned when the cleaning improves; only a new message counts as new.
+    if (r?.inserted) {
       stats.replies++;
       await logEvent(e.company_id, 'reply_received', { reply_id: Number(r.id), from: from.email });
     }
@@ -196,9 +204,23 @@ export async function writeReplyDraft(ctx, cls) {
     input: { body: r.body, kind: cls.kind, greeting, questions: cls.questions || [], asks: cls.asks || {}, times: cls.proposed_times || [], building: cls.what_they_build_now || null, company: company.name },
   });
   await recordUsage({ companyId: r.company_id, stage: 'reply', model: HAIKU, ...out.usage });
-  const text = fixDashes(stripMarkdown(String(out.json?.body || '')));
+  const text = dropInventedAvailability(fixDashes(stripMarkdown(String(out.json?.body || ''))), cls);
   return { ...assembleBody(text, sig), greeting, answered: out.json?.answered || [], usd: usageCost(HAIKU, out.usage) };
 }
+
+// His availability, start date and notice period are his to give. A sentence that states them (outside a
+// [fill in] note) is dropped in code; accepting a time they offered is kept.
+const START_CLAIM = /\b(I can start|I could start|start (?:immediately|right away|from)|my notice period|notice period is|I'm available from|I am available from)\b/i;
+const FREE_CLAIM = /\b(I'm|I am) (?:free|available)\b|\bfree most\b|\bmy (?:calendar|schedule) is (?:open|free|flexible)\b/i;
+export function dropInventedAvailability(text, cls = {}) {
+  const offered = (cls.proposed_times || []).length > 0;
+  return String(text).split(/\n{2,}/).map((para) => {
+    const sentences = para.match(/[^.!?]+(?:[.!?]+|$)\s*/g) || [para];
+    const kept = sentences.filter((x) => FILL_IN_RE_LOCAL.test(x) || !(START_CLAIM.test(x) || (!offered && FREE_CLAIM.test(x))));
+    return kept.join('').trim();
+  }).filter(Boolean).join('\n\n');
+}
+const FILL_IN_RE_LOCAL = /\[\s*fill in\b/i;
 
 // Their message counts as a source for what they said (so restating it is not an unsupported claim).
 function briefWithReply(brief, r) {
