@@ -1,4 +1,7 @@
 // Central configuration. Everything comes from environment variables; nothing is read from disk here.
+import dns from 'node:dns';
+// Docker has no IPv6 route: sites that list IPv6 addresses first (CloudFront and others) would time out.
+dns.setDefaultResultOrder('ipv4first');
 import { DEFAULT_ICP_RULES } from './lib/icp-rules.js';
 
 const env = process.env;

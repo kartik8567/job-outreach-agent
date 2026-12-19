@@ -323,3 +323,20 @@ test('the website search never takes a news, data or directory site for the comp
   r = await findWebsiteNow(id2);
   assert.equal(r.found, 'gohylan.com');
 });
+
+test('a score made from one website is not reused after the domain changes', async () => {
+  await saveSettings({ icpThreshold: 65 });
+  useMocks({ llm: createMockLlm(), http: createMockHttp({
+    'https://vedanova.example': page('VedaNova | Cloud and AI architecture', '<p>VedaNova builds cloud software and LLM agents. SaaS platform. VedaNova.</p>'),
+    'https://vedanovacare.example': page('VedaNova Care | Joint pain clinics', '<p>VedaNova Care runs joint pain clinics and physiotherapy centres. Book a clinic visit. VedaNova.</p>'),
+  }) });
+  const id = await company({ name: 'VedaNova', domain: 'vedanova.example', funding: { title: 'VedaNova raises pre-seed funding' } });
+  await icpGate(id);
+  const { rows: [first] } = await query('SELECT icp FROM companies WHERE id=$1', [id]);
+  assert.equal(first.icp.domain, 'vedanova.example');
+  await query(`UPDATE companies SET domain='vedanovacare.example', website='https://vedanovacare.example' WHERE id=$1`, [id]);
+  await icpGate(id);
+  const { rows: [second] } = await query('SELECT icp FROM companies WHERE id=$1', [id]);
+  assert.equal(second.icp.domain, 'vedanovacare.example', 'scored again for the new website');
+  assert.equal(second.icp.site.title, 'VedaNova Care | Joint pain clinics');
+});

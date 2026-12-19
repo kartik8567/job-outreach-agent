@@ -357,7 +357,7 @@ export async function screenCompany(companyId, { apply = true, useModel = true, 
   const stored = {
     total: result.total, threshold: result.threshold, pass: result.pass, parts: result.parts, skip: result.skip, model: result.model || null,
     site: input.site ? { status: input.site.status, reachable: input.site.reachable, parked: input.site.parked, named: input.site.named, title: input.site.title } : null,
-    checked_at: new Date().toISOString(),
+    checked_at: new Date().toISOString(), domain: input.domain || null,
   };
   const { rows: [prev] } = await query('SELECT icp FROM companies WHERE id=$1', [companyId]);
   if (prev?.icp?.website) stored.website = prev.icp.website;
@@ -412,11 +412,13 @@ export async function skipByIcp(companyId, reason) {
 
 // Gate before research: true when the company may be researched. Uses a stored score younger than 14 days.
 export async function icpGate(companyId, { canSpend = null } = {}) {
-  const { rows: [c] } = await query('SELECT icp, icp_score, icp_checked_at, icp_override FROM companies WHERE id=$1', [companyId]);
+  const { rows: [c] } = await query('SELECT domain, icp, icp_score, icp_checked_at, icp_override FROM companies WHERE id=$1', [companyId]);
   if (!c) return false;
   if (c.icp_override) return true;
   const s = await getSettings();
-  const fresh = c.icp_checked_at && Date.now() - new Date(c.icp_checked_at).getTime() < 14 * 864e5 && c.icp?.threshold === s.icpThreshold;
+  // A score is only reused for the website it was made from: a new or corrected domain is scored again.
+  const sameSite = (c.icp?.domain || null) === (c.domain || null);
+  const fresh = sameSite && c.icp_checked_at && Date.now() - new Date(c.icp_checked_at).getTime() < 14 * 864e5 && c.icp?.threshold === s.icpThreshold;
   if (fresh && c.icp?.pass) return true;
   const r = await screenCompany(companyId, { apply: true, canSpend, settings: s });
   return !!r?.pass;
