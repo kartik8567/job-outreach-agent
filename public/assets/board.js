@@ -1,5 +1,5 @@
 // The full pipeline board: every company by stage. Today links here ("Full board"); it is not on Today itself.
-import { el, api, header, modeChips, statusPill, trackPill, emptyState, pageHeader, icon, withBusy } from './app.js?v=20261219b';
+import { el, api, header, modeChips, statusPill, trackPill, emptyState, pageHeader, icon, withBusy } from './app.js?v=20261219c';
 
 const chips = header('board');
 const main = document.getElementById('main');

@@ -1,7 +1,7 @@
 // Review queue: one email at a time with its tailored resume and why the company was chosen.
 // Send (one click, then the next email), Save & next, Skip (with undo), Edit inline. Keys: S send, N next, E edit, K skip.
 // Each send is its own click; there is no bulk send.
-import { el, icon, api, header, modeChips, skeleton, emptyState, badge, act, toast, disable, fmtTime, statusPill, fixControls, freeFixMessage, STALE_DRAFT_TEXT } from './app.js?v=20261219b';
+import { el, icon, api, header, modeChips, skeleton, emptyState, badge, act, toast, disable, fmtTime, fmtDate, usd, inr, statusPill, fixControls, freeFixMessage, STALE_DRAFT_TEXT } from './app.js?v=20261219c';
 
 const chips = header('review');
 const main = document.getElementById('main');
@@ -66,10 +66,49 @@ function whyCard() {
       el('a', { class: 'd-inline-block mt-2', href: `/company/${c.id}`, text: 'Open the full company page' })));
 }
 
+// ---------- answers to their replies: their message on the left, the draft on the right
+const replyOf = (e) => (e?.reply_id ? (D.replies || []).find((r) => r.id === e.reply_id) || null : null);
+
+function theirCard(r) {
+  return el('div', { class: 'card mb-3 their-message' },
+    el('div', { class: 'card-header flex-wrap gap-2' },
+      el('div', {}, el('h2', { class: 'card-title mb-0', text: 'Their message' }),
+        el('div', { class: 'small text-secondary', text: `From ${r.from_name ? `${r.from_name} <${r.from_email}>` : r.from_email} · ${fmtDate(r.received_at)}` })),
+      r.kind_label ? el('span', { class: 'ms-auto' }, badge('teal', r.kind_label, { iconName: 'reply' })) : null),
+    el('div', { class: 'card-body' },
+      r.summary ? el('p', { class: 'small text-secondary mb-2', text: r.summary }) : null,
+      el('div', { class: 'email-text', style: 'white-space:pre-wrap', text: r.body }),
+      (r.questions || []).length ? el('div', { class: 'mt-3 small' }, el('div', { class: 'fw-medium mb-1', text: 'They asked' }),
+        el('ul', { class: 'mb-0 ps-3' }, r.questions.map((q) => el('li', { text: q })))) : null));
+}
+
+// The rule ticks for an answer: writing rules, the fact check, and the parts only Kartik can fill in.
+function replyTicks(e) {
+  const tick = (ok, text) => el('li', { class: ok ? 'text-success' : 'text-danger' }, icon(ok ? 'check' : 'alert'), ' ', text);
+  const rules = e.rules?.issues || [];
+  const facts = (e.checker?.issues || []);
+  const blanks = (e.body.match(/\[\s*fill in\b[^\]]*\]/gi) || []);
+  return el('ul', { class: 'list-unstyled small mb-0 mt-3 reply-ticks' },
+    tick(!rules.length, rules.length ? `Writing rules: ${rules.map((i) => i.detail).join('; ')}` : 'Writing rules pass (length, tone, no long dashes, no funding talk)'),
+    tick(!facts.length && e.checker?.passed !== false, facts.length ? `Facts to check: ${facts.slice(0, 3).map((i) => i.detail).join('; ')}` : 'Facts match your resume, their message and the research'),
+    tick(!blanks.length, blanks.length ? `Fill in before sending: ${blanks.join(', ')}` : 'Nothing left to fill in'));
+}
+
+async function regenerate(btn) {
+  const e = email();
+  const r = replyOf(e);
+  if (!r) return;
+  const cost = D.replyRedraftUsd || 0;
+  if (!confirm(`Write a new draft with AI? This costs about ${inr(cost, D.usd_to_inr)} (${usd(cost)}). Your edits to this draft are replaced.`)) return;
+  const out = await act(btn, 'Writing', () => api('POST', `/api/replies/${r.id}/regenerate`), { ok: (o) => (o.needsReview ? 'New draft ready; check the flagged parts' : 'New draft ready') });
+  if (out) await show(pos);
+}
+
 function emailCard() {
   const e = email();
   const v = D.send?.[e.id] || {};
   const inGmail = e.status === 'drafted';
+  const answer = e.kind === 'reply';
   const subject = el('input', { class: 'form-control mb-2', value: e.subject, 'aria-label': 'Subject', id: 'rv-subject' });
   const body = el('textarea', { class: 'form-control font-monospace', rows: 16, 'aria-label': 'Email body', id: 'rv-body' });
   body.value = e.body;
@@ -85,20 +124,22 @@ function emailCard() {
   const flagged = [...(e.checker?.issues || []).map((i) => i.detail), ...(v.code === 'rules' ? v.issues || [] : [])];
   return el('div', { class: 'card mb-3' },
     el('div', { class: 'card-header flex-wrap gap-2' },
-      el('div', {}, el('h2', { class: 'card-title mb-0', text: D.company.name }), el('div', { class: 'small text-secondary', text: `To ${e.to_email || 'no contact yet'}` })),
+      el('div', {}, el('h2', { class: 'card-title mb-0', text: answer ? `Your answer to ${D.company.name}` : D.company.name }), el('div', { class: 'small text-secondary', text: `To ${e.to_email || 'no contact yet'}${answer ? ' · in the same Gmail conversation' : ''}` })),
       el('div', { class: 'ms-auto d-flex gap-2 align-items-center' }, statusPill(D.company.status || null), e.stale_gmail_draft ? badge('yellow', STALE_DRAFT_TEXT, { iconName: 'alert', title: 'The app never edits or deletes Gmail drafts; delete the old one in Gmail' }) : null)),
     el('div', { class: 'card-body' }, view,
+      answer ? replyTicks(e) : null,
       inGmail ? el('p', { class: 'small text-secondary mt-2 mb-0', text: 'Already saved as a draft in your Gmail. Send sends it as it is there, with any edits you made in Gmail.' }) : null,
       blocked ? el('div', { class: 'alert alert-warning mt-3 mb-0' }, el('div', { class: 'fw-medium', text: v.reason || 'Cannot send yet' }),
         v.code === 'paused' ? el('a', { class: 'btn btn-sm mt-2', href: '/settings#sending' }, 'Open Settings to resume') : null,
         flagged.length ? el('ul', { class: 'mb-0 mt-1 small' }, flagged.slice(0, 6).map((t) => el('li', { text: t }))) : null) : null),
     el('div', { class: 'card-footer d-flex flex-wrap gap-2' },
       sendBtn, ...fix,
+      answer ? el('button', { type: 'button', class: 'btn', onclick: (ev) => regenerate(ev.currentTarget), title: 'Write a new draft with AI (paid)' }, icon('refresh'), `Regenerate (~${inr(D.replyRedraftUsd || 0, D.usd_to_inr)})`) : null,
       el('button', { type: 'button', class: 'btn', onclick: (ev) => saveNext(ev.currentTarget) }, icon('check'), editing ? 'Save & next' : 'Looks good, next'),
       inGmail ? el('a', { class: 'btn', href: 'https://mail.google.com/mail/u/0/#drafts', target: '_blank', rel: 'noopener noreferrer', title: 'Already a Gmail draft: edit it in Gmail. Send sends it as it is there.' }, icon('external'), 'Edit in Gmail')
         : el('button', { type: 'button', class: 'btn', onclick: () => toggleEdit() }, icon('edit'), editing ? 'Stop editing' : 'Edit'),
       el('span', { class: 'ms-auto' }),
-      el('button', { type: 'button', class: 'btn btn-ghost-danger', onclick: (ev) => skip(ev.currentTarget) }, icon('skip'), 'Skip')));
+      answer ? null : el('button', { type: 'button', class: 'btn btn-ghost-danger', onclick: (ev) => skip(ev.currentTarget) }, icon('skip'), 'Skip')));
 }
 
 async function resumeCard(cid) {
@@ -125,6 +166,15 @@ async function render() {
     return;
   }
   if (location.hash !== `#${c.id}`) history.replaceState(null, '', `#${c.id}`);
+  const r = replyOf(email());
+  if (r) {
+    main.replaceChildren(progress(), sentStrip() || '',
+      el('div', { class: 'row g-3' },
+        el('div', { class: 'col-lg-5' }, theirCard(r)),
+        el('div', { class: 'col-lg-7' }, emailCard())));
+    if (editing) document.getElementById('rv-body')?.focus();
+    return;
+  }
   const resume = await resumeCard(D.company.id);
   main.replaceChildren(progress(), sentStrip() || '',
     el('div', { class: 'row g-3' },
@@ -269,7 +319,7 @@ document.addEventListener('keydown', (ev) => {
   if (k === 's') { ev.preventDefault(); document.getElementById('rv-send')?.click(); }
   else if (k === 'n') { ev.preventDefault(); saveNext(document.createElement('button')); }
   else if (k === 'e') { ev.preventDefault(); toggleEdit(); }
-  else if (k === 'k') { ev.preventDefault(); skip(document.createElement('button')); }
+  else if (k === 'k' && email()?.kind !== 'reply') { ev.preventDefault(); skip(document.createElement('button')); }
 });
 
 async function start() {

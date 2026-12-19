@@ -34,6 +34,7 @@ import { findWebsiteNow } from '../pipeline/website.js';
 import { mountEmailRoutes } from './emails.js';
 import { sourceNotes } from '../sources/jobapis.js';
 import { mountLive } from './live.js';
+import { repliesFor, redraftEstimateUsd, processReply } from '../pipeline/replies.js';
 
 const safeSignature = () => { try { return signature(); } catch { return ''; } };
 
@@ -218,7 +219,7 @@ export function createApp() {
     const srcs = brief.rows[0]?.brief ? briefSourceSet(brief.rows[0].brief) : new Set();
     for (const p of posts.rows) if (p.url) srcs.add(cleanUrl(p.url));
     const prof = loadProfile();
-    for (const e of emails.rows) if (e.checker) e.checker = refreshStoredChecker(e.checker, { profile: prof, sources: srcs, fundingUrl: company.funding?.url || null });
+    for (const e of emails.rows) if (e.checker && e.kind !== 'reply') e.checker = refreshStoredChecker(e.checker, { profile: prof, sources: srcs, fundingUrl: company.funding?.url || null });
     const sendNow = await sendStatus();
     const send = {};
     for (const e of emails.rows) send[e.id] = await sendView({ ...e, domain: company.domain }, sendNow);
@@ -239,6 +240,7 @@ export function createApp() {
       company, mode, gmail: await gmail.status(),
       jobPosts: posts.rows, research: brief.rows[0] || null, contacts: contacts.rows, emails: emails.rows, events: events.rows,
       people, send, categories, contacted, sendStatus: sendNow, fromEmail: config.fromEmail, fixEstimate: await fixEstimate(),
+      replies: await repliesFor(id), replyRedraftUsd: redraftEstimateUsd(),
       cost_usd: costs.reduce((a, r) => a + r.usd, 0), usd_to_inr: USD_TO_INR,
       signature: safeSignature(),
     });
@@ -366,6 +368,12 @@ export function createApp() {
     res.json({ ok: true, ...out });
   }));
   app.post('/api/emails/:id/send/cancel', wrap(async (req, res) => res.json(await cancelSend(idParam(req)))));
+  // A new draft for one of their replies (paid: one Haiku draft + the fact check). Never sends.
+  app.post('/api/replies/:id/regenerate', wrap(async (req, res) => {
+    if (!(await withinDailyBudget(redraftEstimateUsd()))) throw Object.assign(new Error("Today's API budget would be exceeded; raise it in Settings or edit the draft yourself"), { status: 429, code: 'budget' });
+    const out = await processReply(idParam(req), { regenerate: true });
+    res.json({ ok: true, ...out });
+  }));
   // "Fix (free)": code repairs only, no model call.
   app.post('/api/emails/:id/autofix', wrap(async (req, res) => {
     const out = await freeFixEmail(idParam(req));
@@ -467,7 +475,7 @@ export function createApp() {
     const { gmail } = await providers();
     const { rows: [e] } = await query('SELECT * FROM emails WHERE id=$1', [idParam(req)]);
     if (!e?.gmail_thread_id || e.status !== 'sent') throw Object.assign(new Error('Send the email first'), { status: 400 });
-    await gmail.simulateReply(e.gmail_thread_id, { from: e.to_email, text: String(req.body?.text || 'Thanks Kartik, can we talk on Friday?').slice(0, 2000) });
+    await gmail.simulateReply(e.gmail_thread_id, { from: String(req.body?.from || e.to_email).slice(0, 200), text: String(req.body?.text || 'Thanks Kartik, can we talk on Friday?').slice(0, 2000) });
     await logEvent(e.company_id, 'mock_reply', {});
     res.json({ job: await enqueue('sync_gmail', {}) });
   }));

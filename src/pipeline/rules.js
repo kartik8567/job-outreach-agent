@@ -10,6 +10,13 @@ export const MAX_I_SENTENCES = 3;
 // The whole message (signature included) may carry one link: his GitHub or portfolio.
 export const MAX_LINKS = 1;
 export const FOLLOWUP_MAX_WORDS = 90;
+// Answers to a company's reply: about 60 to 140 words; a gracious answer to a "no" can be shorter.
+export const REPLY_MIN_WORDS = 50;
+export const REPLY_MAX_WORDS = 160;
+export const REJECTION_MIN_WORDS = 20;
+// "[fill in: expected salary]": a part only Kartik can write (salary, start date, notice period). Never sent as is.
+export const FILL_IN_RE = /\[\s*fill in\b[^\]]*\]/gi;
+export const fillIns = (text) => String(text || '').match(FILL_IN_RE) || [];
 
 // Phrases that make an email read as templated or AI-written, plus words the brief bans outright.
 export const BANNED = [
@@ -175,7 +182,7 @@ export function splitSignature(body, signature) {
 // A funded-track email (no job post) must not claim that a posting exists.
 export const JOB_POST_CLAIM = /\b(your|the|this|an?|open|current)\s+(job\s+)?(posting|post|opening|openings|vacancy|vacancies|listing|advert|ad)\b|\b(saw|noticed|found|came across)\b[^.]{0,40}\b(role|position|job)\b|\bfor the [^.]{0,40}\b(role|position)\b|\byou(?:'re| are)? hiring for\b|\bapply(ing)? for\b/i;
 
-export function checkRules({ subject, body, signature, kind = 'initial', track = 'job', greeting = null, recent = null, names = [] }) {
+export function checkRules({ subject, body, signature, kind = 'initial', track = 'job', greeting = null, recent = null, names = [], replyKind = null }) {
   const issues = [];
   const text = splitSignature(String(body || ''), signature);
   const words = wordCount(text);
@@ -184,6 +191,9 @@ export function checkRules({ subject, body, signature, kind = 'initial', track =
   if (kind === 'initial') {
     if (words < BODY_MIN_WORDS) issues.push({ rule: 'word_count', detail: `Body has ${words} words; minimum is ${BODY_MIN_WORDS}` });
     if (words > BODY_MAX_WORDS) issues.push({ rule: 'word_count', detail: `Body has ${words} words; maximum is ${BODY_MAX_WORDS}` });
+  } else if (kind === 'reply') {
+    const min = replyKind === 'rejection' ? REJECTION_MIN_WORDS : REPLY_MIN_WORDS;
+    if (words < min || words > REPLY_MAX_WORDS) issues.push({ rule: 'word_count', detail: `Reply has ${words} words; keep it between ${min} and ${REPLY_MAX_WORDS}` });
   } else if (words > FOLLOWUP_MAX_WORDS || words < 30) {
     issues.push({ rule: 'word_count', detail: `Follow-up has ${words} words; keep it between 30 and ${FOLLOWUP_MAX_WORDS}` });
   }
@@ -197,7 +207,7 @@ export function checkRules({ subject, body, signature, kind = 'initial', track =
   if (bangs > 1) issues.push({ rule: 'exclamation', detail: `${bangs} exclamation marks; max is 1` });
   if (/^\s*([-*•▪●>]|\d+[.)])\s+/m.test(text)) issues.push({ rule: 'bullets', detail: 'Body contains a bullet or numbered list' });
   if (/\*\*|__|^#+\s/m.test(text)) issues.push({ rule: 'markdown', detail: 'Body contains markdown formatting' });
-  if (/\[[^\]]*(name|company|role|insert)[^\]]*\]|\{\{|\}\}/i.test(`${subject}\n${text}`)) issues.push({ rule: 'placeholder', detail: 'Contains an unfilled placeholder' });
+  if (/\[[^\]]*(name|company|role|insert)[^\]]*\]|\{\{|\}\}/i.test(`${subject}\n${text}`.replace(FILL_IN_RE, ''))) issues.push({ rule: 'placeholder', detail: 'Contains an unfilled placeholder' });
 
   const fund = FUNDING_RE.exec(`${String(subject || '').replace(/^re:\s*/i, '')}\n${text}`);
   if (fund) issues.push({ rule: 'funding', detail: `Mentions funding or money ("${fund[0].trim()}"). Talk about what they build, not their round.` });

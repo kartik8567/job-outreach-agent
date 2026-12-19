@@ -1,3 +1,4 @@
+import { USD_TO_INR } from './pricing.js';
 // One place that turns raw pipeline state into what Kartik sees: a status with a plain-words label,
 // a tone (colour) and an icon name, plus a short reason. Used by the board, the home queue and the
 // company page so the same company always reads the same way.
@@ -109,6 +110,8 @@ const STAGE_WORDS = {
   email_ready: 'Email written', drafted: 'Draft saved in Gmail', sent: 'Sent by you', replied: 'They replied', interview: 'Interview',
   rejected: 'Rejected', skipped: 'Not a fit', suppressed: 'Added to do-not-contact',
 };
+const REPLY_KINDS_PLAIN = { interested: 'interested or a call invite', not_now: 'not now, keep in touch', question: 'a question or a request', task: 'a take-home or task', rejection: 'a rejection', auto_reply: 'an automatic reply', stop: 'asked to stop' };
+const USD_INR = USD_TO_INR;
 export function timeline(events) {
   const out = [];
   for (const e of [...events].sort((a, b) => new Date(a.created_at) - new Date(b.created_at))) {
@@ -120,7 +123,7 @@ export function timeline(events) {
     else if (e.kind === 'followup_drafted') out.push({ at: e.created_at, label: 'Follow-up draft created', detail: null });
     else if (e.kind === 'domain_set') out.push({ at: e.created_at, label: 'Website set', detail: e.detail?.domain });
     else if (e.kind === 'send_requested') out.push({ at: e.created_at, label: 'Send pressed', detail: e.detail?.to || null });
-    else if (e.kind === 'email_sent') out.push({ at: e.created_at, label: e.detail?.kind === 'followup' ? 'Follow-up sent from the dashboard' : 'Sent from the dashboard', detail: e.detail?.to || null });
+    else if (e.kind === 'email_sent') out.push({ at: e.created_at, label: e.detail?.kind === 'followup' ? 'Follow-up sent from the dashboard' : e.detail?.kind === 'reply' ? 'Your answer was sent from the dashboard' : 'Sent from the dashboard', detail: e.detail?.to || null });
     else if (e.kind === 'send_error') out.push({ at: e.created_at, label: 'Send failed', detail: plainError(e.detail?.error), tone: 'bad' });
     else if (e.kind === 'bounced') out.push({ at: e.created_at, label: 'Bounced', detail: e.detail?.to || null, tone: 'bad' });
     else if (e.kind === 'review_cleared') out.push({ at: e.created_at, label: 'Marked as checked', detail: 'by you' });
@@ -153,6 +156,11 @@ export function timeline(events) {
     else if (e.kind === 'mock_send') out.push({ at: e.created_at, label: 'Sent (demo)', detail: null });
     else if (e.kind === 'mock_reply') out.push({ at: e.created_at, label: 'Reply (demo)', detail: null });
     else if (e.kind === 'email_ready') out.push({ at: e.created_at, label: 'Marked ready to send', detail: 'by you' });
+    else if (e.kind === 'reply_received') out.push({ at: e.created_at, label: 'They replied', detail: e.detail?.from || null });
+    else if (e.kind === 'reply_drafted') out.push({ at: e.created_at, label: e.detail?.by === 'kartik' ? 'Your answer saved as the draft' : 'Answer drafted for you', detail: [REPLY_KINDS_PLAIN[e.detail?.kind], e.detail?.fill_in ? `${e.detail.fill_in} part(s) to fill in` : null, e.detail?.cost_usd != null ? `cost ₹${(e.detail.cost_usd * USD_INR).toFixed(2)}` : null].filter(Boolean).join(', ') || null });
+    else if (e.kind === 'reply_no_draft') out.push({ at: e.created_at, label: 'No reply needed', detail: [e.detail?.reason, e.detail?.cost_usd != null ? `cost ₹${(e.detail.cost_usd * USD_INR).toFixed(2)}` : null].filter(Boolean).join(', ') || null });
+    else if (e.kind === 'reply_closed') out.push({ at: e.created_at, label: e.detail?.state === 'answered_in_gmail' ? 'You answered in Gmail' : 'They wrote again', detail: e.detail?.reason || null });
+    else if (e.kind === 'reply_error') out.push({ at: e.created_at, label: 'Could not draft an answer', detail: plainError(e.detail?.error), tone: 'bad' });
     else if (e.kind === 'send_held') out.push({ at: e.created_at, label: 'Send held', detail: e.detail?.reason || null, tone: 'bad' });
   }
   return out;

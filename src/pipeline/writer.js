@@ -246,7 +246,7 @@ export async function writeEmail(companyId, { force = false, store = true, conta
   const { rows: [email] } = await query(
     `INSERT INTO emails(company_id, kind, to_email, subject, body, model, rules, checker, needs_review, proof_key, proof, angle)
      VALUES ($1,'initial',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-     ON CONFLICT (company_id, kind) DO UPDATE SET to_email=EXCLUDED.to_email, subject=EXCLUDED.subject, body=EXCLUDED.body,
+     ON CONFLICT (company_id, kind) WHERE kind IN ('initial','followup') DO UPDATE SET to_email=EXCLUDED.to_email, subject=EXCLUDED.subject, body=EXCLUDED.body,
        model=EXCLUDED.model, rules=EXCLUDED.rules, checker=EXCLUDED.checker, needs_review=EXCLUDED.needs_review,
        proof_key=EXCLUDED.proof_key, proof=EXCLUDED.proof, angle=EXCLUDED.angle,
        send_state=NULL, send_requested_at=NULL, send_scheduled_at=NULL, send_error=NULL,
@@ -272,7 +272,8 @@ export async function saveEditedEmail(emailId, { subject, body }) {
   if (e.send_state === 'queued' || e.send_state === 'sending') throw Object.assign(new Error('This email is queued to send. Cancel the send before editing.'), { status: 409 });
   const sig = signature(loadProfile());
   const { rows: [co] } = await query('SELECT track FROM companies WHERE id=$1', [e.company_id]);
-  const rules = checkRules({ subject, body, signature: sig, kind: e.kind, track: co?.track || 'job' });
+  const { rows: [rp] } = e.reply_id ? await query('SELECT kind FROM replies WHERE id=$1', [e.reply_id]) : { rows: [] };
+  const rules = checkRules({ subject, body, signature: sig, kind: e.kind, track: co?.track || 'job', replyKind: rp?.kind || null });
   const { rows: [out] } = await query(
     `UPDATE emails SET subject=$2, body=$3, rules=$4, needs_review=$5, checker = COALESCE(checker, '{}'::jsonb) || '{"edited_by_user": true}'::jsonb, updated_at=now()
      WHERE id=$1 RETURNING *`,

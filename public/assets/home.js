@@ -1,6 +1,6 @@
 // Today: replies first, one main button (Review N emails), the live run panel, one quiet status line, then three tabs
 // (To do, Sent, Replies) and a short "In progress" list in plain words. The full board is on /board.
-import { el, icon, api, header, modeChips, badge, toast, act, confirmDialog, formDialog, skeleton, emptyState, pageHeader, usd, inr, fmtTime, fmtDate, rel, withBusy, revealOnce, hostOf, setRunPill } from './app.js?v=20261219b';
+import { el, icon, api, header, modeChips, badge, toast, act, confirmDialog, formDialog, skeleton, emptyState, pageHeader, usd, inr, fmtTime, fmtDate, rel, withBusy, revealOnce, hostOf, setRunPill } from './app.js?v=20261219c';
 
 const chips = header('home', { livePill: false });
 const main = document.getElementById('main');
@@ -21,14 +21,24 @@ function skeletonPage() {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 // ---------- replies: always first, highlighted
+const REPLY_LINE = {
+  draft_ready: 'your draft is ready', new: 'writing your draft', error: 'the draft could not be written',
+  no_reply_needed: 'no reply needed', sent: 'your answer was sent', answered_in_gmail: 'you answered in Gmail', superseded: 'they wrote again',
+};
 function repliesBlock(h) {
   if (!h.replies?.length) return null;
-  return el('div', { class: 'replies mb-3' }, h.replies.map((r) => el('div', { class: 'card card-reply mb-2' }, el('div', { class: 'card-body d-flex align-items-start gap-3' },
-    el('span', { class: 'avatar avatar-sm bg-teal-lt', 'aria-hidden': 'true' }, icon('reply')),
-    el('div', { class: 'min-w-0 flex-fill' },
-      el('div', { class: 'fw-bold' }, `${r.name} replied`, r.at ? el('span', { class: 'text-secondary fw-normal small ms-2', text: rel(r.at) }) : null),
-      r.snippet ? el('div', { class: 'text-secondary reply-snippet', text: r.snippet }) : el('div', { class: 'text-secondary', text: 'Open Gmail to read it.' })),
-    el('a', { class: 'btn btn-teal', href: `/company/${r.id}` }, 'Open')))));
+  return el('div', { class: 'replies mb-3' }, h.replies.map((r) => {
+    const ready = r.state === 'draft_ready' && r.draft_email_id;
+    return el('div', { class: `card card-reply mb-2${ready ? ' card-reply-ready' : ''}` }, el('div', { class: 'card-body d-flex align-items-start gap-3' },
+      el('span', { class: 'avatar avatar-sm bg-teal-lt', 'aria-hidden': 'true' }, icon('reply')),
+      el('div', { class: 'min-w-0 flex-fill' },
+        el('div', { class: 'fw-bold' }, `${r.name} replied${r.state ? `: ${REPLY_LINE[r.state] || r.state_label}` : ''}`,
+          r.at ? el('span', { class: 'text-secondary fw-normal small ms-2', text: rel(r.at) }) : null,
+          r.kind_label ? el('span', { class: 'badge bg-teal-lt ms-2', text: r.kind_label }) : null),
+        r.snippet ? el('div', { class: 'text-secondary reply-snippet', text: r.snippet }) : el('div', { class: 'text-secondary', text: 'Open Gmail to read it.' })),
+      ready ? el('a', { class: 'btn btn-teal text-nowrap flex-shrink-0', href: `/review#${r.draft_email_id}` }, icon('eye'), 'Review reply')
+        : el('a', { class: 'btn btn-teal', href: `/company/${r.id}` }, 'Open')));
+  }));
 }
 
 // ---------- the one main action

@@ -1,6 +1,6 @@
 // Review screen for one company: email editor with live rule checks, why this company, the tailored resume, history.
-import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce, fixControls, freeFixMessage, categoryBadge, STALE_DRAFT_TEXT } from './app.js?v=20261219b';
-import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261219b';
+import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce, fixControls, freeFixMessage, categoryBadge, STALE_DRAFT_TEXT } from './app.js?v=20261219c';
+import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261219c';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -532,6 +532,22 @@ function followupCard() {
 
 function replyCard() {
   const e = initialEmail();
+  // Their replies in full (newest first), with the kind and where the answer stands.
+  if ((D.replies || []).length) {
+    return el('div', {}, D.replies.map((r) => {
+      const draft = r.draft_email_id ? D.emails.find((x) => x.id === r.draft_email_id) : null;
+      return card({ class: 'card card-status-start-wrap mb-3' }, cardTitle(`${r.from_name || r.from_email} replied ${rel(r.received_at)}`),
+        statusPill({ key: 'replied', tone: r.state === 'draft_ready' ? 'accent' : 'good', icon: 'reply', label: r.state_label }),
+        el('div', { class: 'card-status-start bg-teal' }),
+        el('div', { class: 'card-body' },
+          el('div', { class: 'small text-secondary mb-2' }, r.kind_label ? badge('teal', r.kind_label) : null, ` From ${r.from_email}${r.state_reason ? ` · ${r.state_reason}` : ''}`),
+          el('div', { class: 'reply', text: r.body }),
+          draft ? el('div', { class: 'mt-3' },
+            el('div', { class: 'fw-medium small mb-1', text: draft.sent_at ? `Your answer, sent ${fmtDate(draft.sent_at)}` : 'Your answer (draft)' }),
+            el('div', { class: 'reply', text: `${draft.subject}\n\n${draft.body}` })) : null),
+        draft && !draft.sent_at ? el('div', { class: 'card-footer' }, el('a', { class: 'btn btn-primary', href: `/review#${draft.id}` }, icon('eye'), 'Review and send the answer')) : null);
+    }));
+  }
   if (!e?.replied_at) return null;
   return card({ class: 'card card-status-start-wrap' }, cardTitle(`They replied ${rel(e.replied_at)}`), statusPill({ key: 'replied', tone: 'good', icon: 'reply', label: 'Replied' }),
     el('div', { class: 'card-status-start bg-teal' }),

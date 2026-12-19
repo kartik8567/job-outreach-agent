@@ -1,9 +1,9 @@
 // Activity: what the system did and spent, day by day.
-import { el, icon, api, header, modeChips, skeleton, emptyState, pageHeader, usd, inr, fmtTime, meter, revealOnce } from './app.js?v=20261219b';
+import { el, icon, api, header, modeChips, skeleton, emptyState, pageHeader, usd, inr, fmtTime, meter, revealOnce } from './app.js?v=20261219c';
 
 const chips = header('activity');
 const main = document.getElementById('main');
-const STAGE_NAMES = { discover: 'discover', research: 'research', contact: 'contact', writer: 'writing', checker: 'fact check', followup: 'follow-ups' };
+const STAGE_NAMES = { discover: 'discover', research: 'research', contact: 'contact', writer: 'writing', checker: 'fact check', followup: 'follow-ups', reply: 'answers to replies', icp: 'fit check', website: 'website search', autofix: 'rewrites' };
 
 function dayLabel(d) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());

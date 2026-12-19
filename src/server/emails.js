@@ -4,6 +4,7 @@
 import { query } from '../db/pool.js';
 import { sendBlocker, sendStatus } from '../pipeline/send.js';
 import { getSettings, logEvent } from '../lib/store.js';
+import { REPLY_KIND_LABELS, REPLY_STATE_LABELS } from '../pipeline/replies.js';
 
 export const TABS = ['review', 'ready', 'queued', 'sent', 'replied', 'followup', 'fix', 'skipped', 'bounced'];
 export const TAB_LABELS = {
@@ -11,7 +12,7 @@ export const TAB_LABELS = {
   fix: 'Needs a small fix', skipped: 'Not a fit', bounced: 'Bounced',
 };
 // Blockers Kartik has to act on; the cap and the bounce pause only delay a send.
-const NEEDS_ACTION = new Set(['rules', 'needs_review', 'contact', 'deliverability', 'suppressed', 'state', 'parent']);
+const NEEDS_ACTION = new Set(['rules', 'needs_review', 'contact', 'deliverability', 'suppressed', 'state', 'parent', 'fill_in']);
 const daysSince = (d, now = Date.now()) => (d ? Math.floor((now - new Date(d).getTime()) / 86400_000) : null);
 
 /**
@@ -22,6 +23,7 @@ export async function emailTab(e, status, { followupDays = 6, now = Date.now() }
   const sent = ['sent', 'replied'].includes(e.status) || e.send_state === 'sent' || !!e.sent_at;
   if (e.send_state === 'bounced' || e.bounced_at) return { tab: 'bounced', reason: 'The address bounced' };
   if (sent) {
+    if (e.kind === 'reply') return { tab: 'replied', reason: 'Your answer was sent' };
     if (e.status === 'replied' || e.replied_at || (e.kind === 'initial' && e.company_replied)) return { tab: 'replied' };
     if (e.kind === 'initial' && !e.followup_id && (daysSince(e.sent_at, now) ?? 0) >= followupDays) {
       return { tab: 'followup', reason: `Sent ${daysSince(e.sent_at, now)} days ago, no reply yet` };
@@ -49,6 +51,7 @@ export async function emailList() {
   const { rows } = await query(
     `SELECT e.id, e.company_id, e.kind, e.to_email, e.subject, e.body, e.status, e.send_state, e.send_error, e.send_scheduled_at,
             e.sent_at, e.replied_at, e.bounced_at, e.needs_review, e.checker, e.rules, e.reviewed_at, e.stale_gmail_draft, e.gmail_draft_id, e.parent_id,
+            e.reply_id, lr.state AS reply_state, lr.kind AS reply_kind, lr.received_at AS reply_at,
             e.created_at, e.updated_at, c.name AS company, c.domain, c.stage, c.track, c.icp_score,
             c.stage IN ('replied', 'interview') AS company_replied,
             COALESCE(c.icp->>'skip_reason', c.icp->'skip'->>'reason',
@@ -57,15 +60,19 @@ export async function emailList() {
      FROM emails e JOIN companies c ON c.id = e.company_id
      LEFT JOIN emails f ON f.company_id = e.company_id AND f.kind = 'followup' AND e.kind = 'initial'
      LEFT JOIN emails p ON p.id = e.parent_id
+     LEFT JOIN LATERAL (SELECT r.state, r.kind, r.received_at FROM replies r WHERE r.email_id = e.id OR r.id = e.reply_id ORDER BY r.received_at DESC, r.id DESC LIMIT 1) lr ON true
      ORDER BY e.id`);
   const out = [];
   for (const e of rows) {
     const t = await emailTab(e, status, { followupDays: settings.followupDays });
+    // Their reply and where it stands (Draft ready / Sent / No reply needed ...), on every email of that conversation.
+    const reply = e.reply_state ? { state: e.reply_state, label: REPLY_STATE_LABELS[e.reply_state] || e.reply_state, kind: e.reply_kind, kind_label: REPLY_KIND_LABELS[e.reply_kind] || null, at: e.reply_at } : null;
+    if (t.tab === 'replied' && reply && e.kind !== 'reply') t.reason = `${reply.kind_label ? `${reply.kind_label}. ` : ''}${reply.label}`;
     out.push({
       id: e.id, company_id: e.company_id, company: e.company, kind: e.kind, to_email: e.to_email, subject: e.subject,
       status: e.status, send_state: e.send_state, send_error: e.send_error, scheduled_at: e.send_scheduled_at, sent_at: e.sent_at,
       replied: e.status === 'replied' || e.company_replied || !!e.replied_at, stale_gmail_draft: e.stale_gmail_draft || null,
-      track: e.track, icp_score: e.icp_score, updated_at: e.updated_at, ...t,
+      track: e.track, icp_score: e.icp_score, updated_at: e.updated_at, reply_id: e.reply_id, reply, ...t,
     });
   }
   const counts = Object.fromEntries(TABS.map((k) => [k, out.filter((x) => x.tab === k).length]));
@@ -74,7 +81,9 @@ export async function emailList() {
 
 // The review queue: emails to review first (oldest first), then the ones that need a fix.
 export function queueOrder(rows) {
-  return [...rows.filter((r) => r.tab === 'review'), ...rows.filter((r) => r.tab === 'fix' && r.kind === 'initial')];
+  // Answers to their replies first: someone is waiting on them.
+  const answers = rows.filter((r) => r.kind === 'reply' && ['review', 'fix'].includes(r.tab));
+  return [...answers, ...rows.filter((r) => r.tab === 'review' && r.kind !== 'reply'), ...rows.filter((r) => r.tab === 'fix' && r.kind === 'initial')];
 }
 
 export function mountEmailRoutes(app, { wrap, idParam }) {

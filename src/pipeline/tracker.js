@@ -7,6 +7,7 @@ import { getSettings, setStage, logEvent, suppress, isSuppressed } from '../lib/
 import { writeFollowup } from './writer.js';
 import { createGmailDraft } from './drafts.js';
 import { isBounce, pauseSending } from './send.js';
+import { syncReplies, draftNewReplies } from './replies.js';
 
 // A bounce for one of our emails: never write to that address again, and pause all sending until Kartik
 // looks at it and resumes in Settings.
@@ -33,6 +34,16 @@ export function unquoted(text) {
   return out.join('\n').trim();
 }
 
+// An explicit request to stop: the domain goes on the do-not-contact list at once, even before the reply is sorted.
+// A plain "no" (no openings, not interested) does not: Kartik can still send a short thank-you.
+const STOP_RE = /\b(unsubscribe|stop (emailing|contacting|sending|writing)|remove me|take me off|do not (contact|email)|don'?t (contact|email))\b/i;
+export function isStopRequest(text) {
+  const t = unquoted(text);
+  if (STOP_RE.test(t)) return true;
+  const words = t.split(/\s+/).filter(Boolean);
+  return words.length <= 12 && /\bstop\b/i.test(t);
+}
+
 export function isNegativeReply(text) {
   const t = unquoted(text);
   if (NO_RE.test(t)) return true;
@@ -42,7 +53,7 @@ export function isNegativeReply(text) {
 
 const hasLabel = (m, l) => (m.labels || []).includes(l);
 
-export async function syncGmail({ now = new Date() } = {}) {
+export async function syncGmail({ now = new Date(), draftReplies = true } = {}) {
   const { gmail } = await providers();
   const status = await gmail.status();
   if (!status.connected) return { skipped: 'gmail not connected' };
@@ -94,12 +105,15 @@ export async function syncGmail({ now = new Date() } = {}) {
       [e.company_id, reply.date, unquoted(text).slice(0, 500)]);
     stats.replied++;
     if (!['interview', 'rejected'].includes(e.company_stage)) await setStage(e.company_id, 'replied', { from: reply.from });
-    if (isNegativeReply(text)) {
-      await suppress(e.domain, `Reply asked to stop or said no: "${unquoted(text).slice(0, 120)}"`);
+    if (isStopRequest(text)) {
+      await suppress(e.domain, `Reply asked to stop: "${unquoted(text).slice(0, 120)}"`);
       stats.suppressed++;
     }
   }
   await findInboxBounces(gmail, stats);
+  // Every reply stored in full; the newest unanswered one in each conversation gets a draft for Kartik to review.
+  await syncReplies(gmail, stats, { me: status.email });
+  if (draftReplies) stats.replyDrafts = (await draftNewReplies()).drafted;
   return stats;
 }
 
@@ -160,7 +174,7 @@ export async function prepareFollowups({ now = new Date() } = {}) {
     const f = await writeFollowup(e);
     const { rows: [row] } = await query(
       `INSERT INTO emails(company_id, kind, parent_id, to_email, subject, body, model, rules, needs_review)
-       VALUES ($1,'followup',$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (company_id, kind) DO NOTHING RETURNING id`,
+       VALUES ($1,'followup',$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (company_id, kind) WHERE kind IN ('initial','followup') DO NOTHING RETURNING id`,
       [e.company_id, e.id, e.to_email, f.subject, f.body, f.model, f.rules, !f.rules.passed],
     );
     if (!row) continue;

@@ -1,6 +1,6 @@
 // Emails: every email in exactly one category (tab), with counts. Status updates live while something is queued or sending.
 // There is no "send all": each send is its own click (here, on the review screen or the company page).
-import { el, icon, api, header, modeChips, skeleton, emptyState, pageHeader, badge, fmtDate, fmtTime, act, toast, categoryBadge, CATEGORY_ORDER, STALE_DRAFT_TEXT } from './app.js?v=20261219b';
+import { el, icon, api, header, modeChips, skeleton, emptyState, pageHeader, badge, fmtDate, fmtTime, act, toast, categoryBadge, CATEGORY_ORDER, STALE_DRAFT_TEXT } from './app.js?v=20261219c';
 
 const chips = header('emails');
 const main = document.getElementById('main');
@@ -36,11 +36,12 @@ function when(r) {
 function row(r) {
   const link = r.tab === 'review' || r.tab === 'fix' ? `/review#${r.id}` : `/company/${r.company_id}`;
   return el('tr', {},
-    el('td', {}, el('a', { href: link, class: 'fw-medium', text: r.company }), r.kind === 'followup' ? el('span', { class: 'text-secondary small', text: ' (follow-up)' }) : null,
+    el('td', {}, el('a', { href: link, class: 'fw-medium', text: r.company }), r.kind === 'followup' ? el('span', { class: 'text-secondary small', text: ' (follow-up)' }) : r.kind === 'reply' ? el('span', { class: 'text-secondary small', text: ' (your answer)' }) : null,
       r.stale_gmail_draft ? el('div', { class: 'small text-warning fw-medium', title: r.stale_gmail_draft.subject ? `Draft subject: ${r.stale_gmail_draft.subject}` : '', text: STALE_DRAFT_TEXT }) : null),
     el('td', { class: 'text-secondary trunc', text: r.to_email || 'no contact' }),
     el('td', { class: 'trunc', title: r.subject || '', text: r.subject || '' }),
-    el('td', {}, chip(r), ['fix', 'skipped', 'followup', 'bounced'].includes(r.tab) && r.reason ? el('div', { class: 'small text-secondary mt-1', text: r.reason }) : null),
+    el('td', {}, chip(r), ['fix', 'skipped', 'followup', 'bounced', 'replied'].includes(r.tab) && r.reason ? el('div', { class: 'small text-secondary mt-1', text: r.reason }) : null,
+      r.kind === 'reply' && r.tab === 'review' ? el('div', { class: 'small text-secondary mt-1', text: 'Answer to their reply' }) : null),
     el('td', { class: 'text-secondary small text-nowrap', text: when(r) }),
     el('td', { class: 'text-end' }, r.code === 'failed'
       ? el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => retry(e.currentTarget, r) }, icon('refresh'), 'Retry')

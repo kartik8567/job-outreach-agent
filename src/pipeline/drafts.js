@@ -31,6 +31,7 @@ export async function createGmailDraft(emailId) {
   const { gmail } = await providers();
   const e = await loadEmail(emailId);
   if (e.status !== 'ready') throw new Error('This email is already in Gmail');
+  if (e.kind === 'reply') throw Object.assign(new Error('Answers to replies are sent from the review screen, not saved as Gmail drafts'), { status: 409 });
   if (e.send_state === 'queued' || e.send_state === 'sending') throw new Error('This email is queued to send from the dashboard');
   if (!e.to_email) throw new Error('No recipient');
   if (await isSuppressed(e.domain) || await isSuppressed(e.to_email)) throw new Error(`${e.domain} is on the suppression list`);

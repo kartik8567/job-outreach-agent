@@ -171,6 +171,7 @@ export function createGoogleGmail() {
         to: header(m, 'To'),
         subject: header(m, 'Subject'),
         rfcMessageId: header(m, 'Message-ID') || header(m, 'Message-Id'),
+        references: header(m, 'References'),
         date: new Date(Number(m.internalDate)),
         snippet: m.snippet || '',
         text: plainText(m.payload) || m.snippet || '',

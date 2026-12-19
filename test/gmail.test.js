@@ -110,11 +110,25 @@ test('no follow-up when they replied', async () => {
   assert.equal((await prepareFollowups()).prepared, 0);
 });
 
-test('"no openings" reply suppresses the domain; nothing is drafted to it again', async () => {
+test('"no openings" is not a stop request: no follow-up and no new first email, but a thank-you answer can still go', async () => {
   const { draftId, threadId } = await createGmailDraft(emailId);
   await mocks.gmail.simulateSend(draftId, daysAgo(2));
   await syncGmail();
   await mocks.gmail.simulateReply(threadId, { from: 'jobs@tiffinbox.example', text: 'Hi, we have no openings right now.\n\nOn Mon, Kartik wrote:\n> Hi team, I would love to join' });
+  const s0 = await syncGmail();
+  assert.equal(s0.suppressed, 0);
+  assert.equal(await isSuppressed('tiffinbox.example'), false);
+  assert.equal(s0.replyDrafts, 1, 'an answer is drafted for him to review');
+  await query(`UPDATE emails SET sent_at=$2 WHERE id=$1`, [emailId, daysAgo(10)]);
+  assert.equal((await prepareFollowups()).prepared, 0);
+  await assert.rejects(writeEmail(id, { force: true }), /already/i);
+});
+
+test('"please stop emailing us" suppresses the domain; nothing is drafted to it again', async () => {
+  const { draftId, threadId } = await createGmailDraft(emailId);
+  await mocks.gmail.simulateSend(draftId, daysAgo(2));
+  await syncGmail();
+  await mocks.gmail.simulateReply(threadId, { from: 'jobs@tiffinbox.example', text: 'Please stop emailing us.\n\nOn Mon, Kartik wrote:\n> Hi team, I would love to join' });
   const s = await syncGmail();
   assert.equal(s.suppressed, 1);
   assert.equal(await isSuppressed('tiffinbox.example'), true);

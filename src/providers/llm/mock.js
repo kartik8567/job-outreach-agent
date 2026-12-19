@@ -25,6 +25,7 @@ const TYPICAL = {
   discover_search: [12000, 1500, 3, 0], discover_structure: [2500, 900, 0, 0],
   research_notes: [38000, 1800, 3, 4], research_structure: [6000, 1400, 0, 0],
   write_email: [5000, 900, 0, 0], find_website: [3000, 60, 1, 0], icp_classify: [900, 40, 0, 0], alert_extract: [3000, 400, 0, 0], check_email: [4500, 700, 0, 0], write_followup: [1500, 250, 0, 0],
+  classify_reply: [900, 200, 0, 0], write_reply: [6500, 450, 0, 0],
 };
 // Searches and fetches never exceed what the request's tools allow (none when the tool is absent), like the real API.
 const usage = (task, tools = []) => {
@@ -188,6 +189,48 @@ export function createMockLlm() {
         },
       };
     },
+    // Sorts a company's reply by keywords in their message.
+    classify_reply({ input }) {
+      const t = String(input.body || '');
+      const kind = /out of (the )?office|automatic reply|auto-?reply|ticket (number|#)|we (have )?received your (email|message)/i.test(t) ? 'auto_reply'
+        : /unsubscribe|stop (emailing|contacting)|remove me|do not (contact|email)/i.test(t) ? 'stop'
+          : /not (be )?moving forward|other candidates|decided not to|position (is|has been) (closed|filled)|not a fit/i.test(t) ? 'rejection'
+            : /take-?home|assignment|coding (task|test)/i.test(t) ? 'task'
+              : /not (hiring|starting)|no (current )?openings?|keep in touch|in the future|not right now|added you to/i.test(t) ? 'not_now'
+                : /\b(call|chat|interview|schedule|slot)\b/i.test(t) ? 'interested'
+                  : /\?/.test(t) ? 'question' : 'interested';
+      const questions = sentences(t).filter((x) => /\?\s*$/.test(x)).map((x) => x.trim());
+      const times = [...t.matchAll(/\b(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b[^.?\n]*/g)].map((m) => m[0].trim());
+      const first = String(input.fromName || '').split(/\s+/)[0] || null;
+      return { json: {
+        kind, summary: `They wrote: ${firstSentence(t).slice(0, 120)}`, questions,
+        asks: { resume: /resume|\bcv\b/i.test(t), portfolio: /portfolio|github/i.test(t), availability: /availab|start date|when can you (start|join)/i.test(t), salary: /salary|ctc|compensation|expected pay/i.test(t), notice_period: /notice period/i.test(t), call: /\b(call|chat|interview)\b/i.test(t) },
+        proposed_times: times, task: kind === 'task' ? firstSentence(t) : null,
+        what_they_build_now: (/building ([^.]+)/i.exec(t) || [])[1] || null, first_name: first && /^[A-Z][a-z]+$/.test(first) ? first : null,
+      } };
+    },
+    // A plain answer built from the classification: every question answered, [fill in] for what only Kartik knows.
+    write_reply({ input }) {
+      const a = input.asks || {};
+      const parts = [input.greeting, '', 'Thank you for writing back, it was really good to hear from you.'];
+      if (input.kind === 'rejection') {
+        parts.push('', "I understand, and I'm grateful you took the time to reply. I've enjoyed following your work, and if anything opens up later I'd be glad to hear from you.", '', 'Thanks,');
+        return { json: { body: parts.join('\n'), answered: [], fill_in: [] } };
+      }
+      const fill = [];
+      const lines = [`I've really enjoyed reading about what the ${input.company || 'team'} team is building, and the more I read, the more I'd like to be part of it.`];
+      if (input.kind === 'not_now') lines.push(`It makes sense to focus on ${input.building || 'the core work'} first, and that's the part I'd most like to work on. If it helps, I'm happy to take a small paid task or a take-home on it so you can see how I work.`);
+      if (input.kind === 'task') lines.push("Yes, I'd be glad to take the task. I'll read it carefully and share my approach and the code once it's done.");
+      if (a.resume) lines.push("My resume is attached, and it has the details of the projects I've built.");
+      if (a.salary) { lines.push('On salary, I would expect [fill in: expected salary].'); fill.push('[fill in: expected salary]'); }
+      if (a.availability) { lines.push('I can start from [fill in: earliest start date].'); fill.push('[fill in: earliest start date]'); }
+      if (a.notice_period) { lines.push('My notice period is [fill in: notice period].'); fill.push('[fill in: notice period]'); }
+      const answered = (input.questions || []).map((q) => ({ question: q, how: 'answered above' }));
+      if (input.times?.length) lines.push(`${input.times[0]} works well for me, thank you for offering it.`);
+      else lines.push("Would a 15-minute call sometime this week or next work for you? I'd love to hear more about what the team is working on.");
+      parts.push('', ...lines.flatMap((l) => [l, '']), 'Thanks,');
+      return { json: { body: parts.join('\n').replace(/\n{3,}/g, '\n\n'), answered, fill_in: fill } };
+    },
     check_email({ input }) {
       const { body, brief, profileTexts } = input;
       const facts = [brief.what_they_build, brief.who_for, ...brief.recent, ...brief.tech_stack.map((t) => ({ text: t.name, source_url: t.source_url }))];
@@ -195,7 +238,7 @@ export function createMockLlm() {
       for (const s of sentences(body.split('\n').filter((l) => !/^(hi|hello|thanks)\b/i.test(l.trim())).join(' '))) {
         if (/15-minute call|resume is attached|join your|consider me|kind of product i like|part of what you|give me a chance/i.test(s)) continue;
         // Ideas and questions to them, and the angle's offer, are opinions (not judged).
-        if (/\?$|^one thought|^if not\b|part of the team|software side|i'd love to help|got me\b|usually hit|first 30 days|^p\.s\.|hard to get right|small details like that|happy to sketch|one small idea/i.test(s)) {
+        if (/\?$|^one thought|^if not\b|part of the team|software side|i'd love to help|got me\b|usually hit|first 30 days|^p\.s\.|hard to get right|small details like that|happy to sketch|one small idea|thank you|good to hear|makes sense|happy to take|glad to|works well for me|grateful|i understand|i'll read it|\[fill in|details of the projects|enjoyed reading about/i.test(s)) {
           claims.push({ claim: s, kind: 'opinion', about: /^(do you|one thought)/i.test(s) ? 'company' : 'candidate', source_url: null, evidence: null, supported: true, note: null });
           continue;
         }

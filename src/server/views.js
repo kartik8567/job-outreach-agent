@@ -11,6 +11,7 @@ import { processCompany } from '../pipeline/run.js';
 import { getResumeRow, buildTailoredResume, setUseTailored, resumePreviewHtml, attachmentFor, loadBase } from '../resume/service.js';
 import { log } from '../lib/log.js';
 import { emailList, queueOrder } from './emails.js';
+import { REPLY_KIND_LABELS, REPLY_STATE_LABELS } from '../pipeline/replies.js';
 
 // ---- time helpers (configured zone)
 function tzOffsetMs(t, tz) {
@@ -165,6 +166,15 @@ export function mountViews(app, { wrap, idParam, COLUMNS }) {
          AND e.detail->>'error' ~* '(401|authentication|invalid x-api-key|credit balance|billing|402)'
          AND NOT EXISTS (SELECT 1 FROM api_usage u WHERE u.created_at > e.created_at)
        ORDER BY e.id DESC LIMIT 1`);
+    // Their replies, newest per company: the ones waiting on Kartik first.
+    const { rows: rep } = await query(
+      `SELECT DISTINCT ON (r.company_id) r.id, r.company_id, c.name, r.body, r.received_at, r.state, r.kind, r.draft_email_id
+       FROM replies r JOIN companies c ON c.id = r.company_id ORDER BY r.company_id, r.received_at DESC, r.id DESC`);
+    const fresh = (at) => Date.now() - new Date(at).getTime() < 7 * 86400_000;
+    const replyItems = rep.filter((r) => ['new', 'draft_ready', 'error'].includes(r.state) || fresh(r.received_at)).map((r) => ({
+      id: r.company_id, name: r.name, snippet: r.body.slice(0, 400), at: r.received_at, reply_id: r.id, state: r.state,
+      state_label: REPLY_STATE_LABELS[r.state], kind: r.kind, kind_label: REPLY_KIND_LABELS[r.kind] || null, draft_email_id: r.draft_email_id,
+    })).sort((a, b) => (a.state === 'draft_ready' ? 0 : 1) - (b.state === 'draft_ready' ? 0 : 1) || new Date(b.at) - new Date(a.at));
     const counts = {};
     for (const r of rows) counts[r.status.key] = (counts[r.status.key] || 0) + 1;
     res.json({
@@ -186,7 +196,8 @@ export function mountViews(app, { wrap, idParam, COLUMNS }) {
       inProgress: inProgress(rows),
       emails: list.rows.map((m) => ({ id: m.id, company_id: m.company_id, company: m.company, kind: m.kind, tab: m.tab, to_email: m.to_email,
         subject: m.subject, sent_at: m.sent_at, scheduled_at: m.scheduled_at, reason: m.reason || null, replied: m.replied })),
-      replies: rows.filter((r) => r.stage === 'replied' || r.stage === 'interview' || r.replied_at).map((r) => ({ id: r.id, name: r.name, snippet: r.reply_snippet || null, at: r.replied_at, email_id: r.email_id })),
+      replies: [...replyItems, ...rows.filter((r) => (r.stage === 'replied' || r.stage === 'interview' || r.replied_at) && !rep.some((x) => Number(x.company_id) === Number(r.id)))
+        .map((r) => ({ id: r.id, name: r.name, snippet: r.reply_snippet || null, at: r.replied_at, email_id: r.email_id }))],
       counts,
       columns: COLUMNS.map((col) => ({ key: col.key, title: col.title, items: rows.filter((r) => col.stages.includes(r.stage)) })),
       closed: rows.filter((r) => ['skipped', 'suppressed', 'no_contact'].includes(r.stage)),

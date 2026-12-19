@@ -72,7 +72,7 @@ export function createMockGmail({ email = 'kartik.example@gmail.com', alerts = [
       const { rows } = await query('SELECT * FROM mock_gmail WHERE thread_id=$1 ORDER BY internal_date, id', [threadId]);
       if (!rows.length) return null;
       return rows.map((r) => ({
-        id: r.id, labels: r.labels, from: r.from_addr, to: r.to_addr, subject: r.subject, rfcMessageId: r.rfc_message_id,
+        id: r.id, labels: r.labels, from: r.from_addr, to: r.to_addr, subject: r.subject, rfcMessageId: r.rfc_message_id, references: null,
         date: r.internal_date, snippet: (r.body || '').slice(0, 140), text: r.body || '',
       }));
     },
@@ -92,11 +92,21 @@ export function createMockGmail({ email = 'kartik.example@gmail.com', alerts = [
         [id('msg'), threadId, email, `Address not found\n\nYour message wasn't delivered to ${to} because the address couldn't be found.`, at],
       );
     },
-    async simulateReply(threadId, { from, text, at = new Date() }) {
+    async simulateReply(threadId, { from, text, at = new Date(), subject = 'Re: your email' }) {
+      const mid = id('msg');
+      await query(
+        `INSERT INTO mock_gmail(id, thread_id, labels, from_addr, to_addr, subject, body, internal_date, rfc_message_id)
+         VALUES ($1,$2,'{INBOX,UNREAD}',$3,$4,$5,$6,$7,$8)`,
+        [mid, threadId, from, email, subject, text, at, `<${mid}@mail.example>`],
+      );
+      return mid;
+    },
+    // Kartik answering in Gmail himself (mock only).
+    async simulateOwnReply(threadId, { to, text = 'Thanks, talk soon.', at = new Date() }) {
       await query(
         `INSERT INTO mock_gmail(id, thread_id, labels, from_addr, to_addr, subject, body, internal_date)
-         VALUES ($1,$2,'{INBOX,UNREAD}',$3,$4,'Re: your email',$5,$6)`,
-        [id('msg'), threadId, from, email, text, at],
+         VALUES ($1,$2,'{SENT}',$3,$4,'Re: your email',$5,$6)`,
+        [id('msg'), threadId, email, to, text, at],
       );
     },
   };

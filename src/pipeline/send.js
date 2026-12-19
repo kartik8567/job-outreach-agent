@@ -14,7 +14,7 @@ import { getSettings, isSuppressed, setStage, logEvent } from '../lib/store.js';
 import { newMessageId } from '../lib/mime.js';
 import { attachmentFor } from '../resume/service.js';
 import { enqueue } from '../jobs/queue.js';
-import { linksIn, MAX_LINKS } from './rules.js';
+import { linksIn, MAX_LINKS, fillIns } from './rules.js';
 import { findContacted, contactedReason } from './contacted.js';
 
 export class SendBlockedError extends Error {
@@ -110,6 +110,15 @@ export async function sendBlocker(e, { status = null, skipCap = false, db = { qu
     if (Number(p.company_id) !== Number(e.company_id) || String(p.to_email || '').toLowerCase() !== String(e.to_email || '').toLowerCase()) {
       return { code: 'duplicate', reason: `A follow-up goes only to the address of the first email (${p.to_email})` };
     }
+  } else if (e.kind === 'reply') {
+    // An answer to their message: only to the person who wrote, only for their newest message, never a second first email.
+    const { rows: [r] } = await db.query('SELECT state, from_email, company_id FROM replies WHERE id = $1', [e.reply_id]);
+    if (!r) return { code: 'state', reason: 'The message this answers is no longer there' };
+    if (r.state === 'superseded') return { code: 'replied', reason: 'They wrote again; answer their newest message instead' };
+    if (r.state === 'answered_in_gmail') return { code: 'replied', reason: 'You already answered this in Gmail' };
+    if (Number(r.company_id) !== Number(e.company_id) || String(r.from_email).toLowerCase() !== String(e.to_email || '').trim().toLowerCase()) {
+      return { code: 'duplicate', reason: `An answer goes only to the person who wrote (${r.from_email})` };
+    }
   } else {
     // Never a second first email to a company already emailed (same company, name, domain or address).
     const dup = await findContacted({ emailId: e.id, companyId: e.company_id, toEmail: e.to_email, pending: !skipCap, db });
@@ -121,10 +130,15 @@ export async function sendBlocker(e, { status = null, skipCap = false, db = { qu
     const now = rulesNow(e, co?.track || 'job');
     if (!now.passed) return { code: 'rules', reason: `Doesn't meet the current writing rules: ${now.issues[0].detail}${now.issues.length > 1 ? ` (+${now.issues.length - 1} more)` : ''}`, issues: now.issues.map((i) => i.detail) };
   }
+  const blanks = fillIns(e.body);
+  if (blanks.length) return { code: 'fill_in', reason: `Fill in ${blanks.map((b) => b.replace(/^\[\s*fill in:?\s*|\]$/gi, '') || 'the blank').join(', ')} first (Edit)` };
+  if (e.kind === 'reply' && e.rules && !e.rules.passed) return { code: 'rules', reason: `Doesn't meet the writing rules: ${e.rules.issues?.[0]?.detail || 'see the flags'}`, issues: (e.rules.issues || []).map((i) => i.detail) };
   if (e.needs_review) return { code: 'needs_review', reason: 'Needs your check first: fix what was flagged, or mark it as checked' };
   const dIssues = deliverabilityIssues(e);
   if (dIssues.length) return { code: 'deliverability', reason: dIssues.join('; ') };
-  const { rows: [contact] } = await db.query('SELECT source_kind, source_url FROM contacts WHERE company_id = $1 AND lower(email) = lower($2)', [e.company_id, e.to_email]);
+  // A reply goes to the address that wrote to him; every other email only to a contact confirmed on a public page.
+  const { rows: [contact] } = e.kind === 'reply' ? { rows: [{ source_kind: 'their_reply' }] }
+    : await db.query('SELECT source_kind, source_url FROM contacts WHERE company_id = $1 AND lower(email) = lower($2)', [e.company_id, e.to_email]);
   if (!contact) return { code: 'contact', reason: 'The recipient is not a confirmed contact for this company. Set it with Edit contact.' };
   if (contact.source_kind === 'seen_in_search') return { code: 'contact', reason: 'The address was only seen in a search result. Confirm it on a public page first (Edit contact).' };
   if (await isSuppressed(e.domain) || await isSuppressed(e.to_email)) return { code: 'suppressed', reason: 'On the do-not-contact list' };
@@ -156,6 +170,7 @@ async function markSent(e, { messageId, threadId, rfcMessageId, via }) {
   await logEvent(e.company_id, 'email_sent', { email_id: e.id, kind: e.kind, to: e.to_email, via, gmail_message_id: messageId });
   if (e.kind === 'initial' && ['email_ready', 'drafted'].includes(e.company_stage)) await setStage(e.company_id, 'sent', { by: 'kartik', via: 'dashboard' });
   else if (e.kind === 'followup') await logEvent(e.company_id, 'followup_sent', { via: 'dashboard' });
+  else if (e.kind === 'reply' && e.reply_id) await query(`UPDATE replies SET state = 'sent', state_reason = NULL, updated_at = now() WHERE id = $1`, [e.reply_id]);
 }
 
 /**
@@ -249,15 +264,24 @@ export async function performSend(emailId, { by = 'worker' } = {}) {
     } else {
       let threadId = null;
       let inReplyTo = null;
+      let references = null;
+      let attach = e.kind === 'initial';
       if (e.kind === 'followup') {
         const { rows: [parent] } = await query('SELECT gmail_thread_id, rfc_message_id FROM emails WHERE id = $1', [e.parent_id]);
         threadId = parent?.gmail_thread_id || null;
         inReplyTo = parent?.rfc_message_id || null;
+      } else if (e.kind === 'reply') {
+        // Same Gmail conversation, answering their message: In-Reply-To and References point at it.
+        const { rows: [r] } = await query('SELECT gmail_thread_id, rfc_message_id, references_header, classification FROM replies WHERE id = $1', [e.reply_id]);
+        threadId = r?.gmail_thread_id || e.gmail_thread_id || null;
+        inReplyTo = r?.rfc_message_id || null;
+        references = [r?.references_header, r?.rfc_message_id].filter(Boolean).join(' ') || null;
+        attach = !!r?.classification?.asks?.resume; // the resume only when they asked for it
       }
       out = await gmail.sendMessage({
         to: e.to_email.trim(), subject: e.subject, body: e.body,
-        attachment: e.kind === 'initial' ? await attachmentFor(e.company_id) : null,
-        threadId, inReplyTo, fromEmail: status.email || config.fromEmail, fromName: config.fromName, messageId: rfc,
+        attachment: attach ? await attachmentFor(e.company_id) : null,
+        threadId, inReplyTo, references, fromEmail: status.email || config.fromEmail, fromName: config.fromName, messageId: rfc,
       });
       via = 'message';
     }

@@ -61,8 +61,10 @@ export function groundingIssues({ text, brief, profile, companyName = '', extraT
         if (ALWAYS_OK.has(n) || pNums.has(n) || (aboutThem && bNums.has(n))) continue;
         issues.push({ rule: 'unsupported_number', detail: `"${n}" in "${s}" is not in ${aboutThem ? 'the brief or the resume' : 'the resume'}` });
       }
+      // "I'm comfortable picking up Go": an honest offer to learn, not a claim of experience.
+      const learning = /\b(pick(?:ing)? (?:it )?up|learn(?:ing)?|ramp(?:ing)? up on|new to)\b/i.test(c);
       for (const t of techIn(c)) {
-        if (pTech.has(t) || (aboutThem && bTech.has(t))) continue;
+        if (pTech.has(t) || (aboutThem && bTech.has(t)) || learning) continue;
         issues.push({ rule: 'unsupported_tech', detail: `"${t}" in "${s}" is not in ${aboutThem ? 'the brief or the resume' : 'the resume'}` });
       }
     }
@@ -209,7 +211,7 @@ function fresherSupported(c, profile, now = new Date()) {
 
 // rulesPassed: result of the writing rules (rules.js). The paid LLM pass runs only when every code check passed;
 // a draft that code already rejects will be regenerated anyway, so paying to check it would be wasted.
-export async function checkEmail({ companyId, company, brief, subject, text, writerClaims = [], jobPost = null, model, rulesPassed = true, maxTokens }) {
+export async function checkEmail({ companyId, company, brief, subject, text, writerClaims = [], jobPost = null, model, rulesPassed = true, maxTokens, stage = 'checker', onUsage = null }) {
   const { llm } = await providers();
   const profile = loadProfile();
   const pStrings = profileStrings(profile);
@@ -235,7 +237,8 @@ export async function checkEmail({ companyId, company, brief, subject, text, wri
     prompt: `Company: ${company.name}\n\nResearch brief (facts with sources):\n${facts}\n\nResume (profile.json):\n${JSON.stringify({ summary: profile.summary, skills: profile.skills, experience: profile.experience, projects: profile.projects, education: profile.education, achievements: profile.achievements })}\n\nEmail subject: ${subject}\nEmail body:\n${text}`,
     input: { body: text, brief, profileTexts: pStrings },
   });
-  await recordUsage({ companyId, stage: 'checker', model, ...out.usage });
+  await recordUsage({ companyId, stage, model, ...out.usage });
+  if (onUsage) onUsage(out.usage);
 
   const { claims, opinions } = verifyClaims(out.json?.claims || [], { profile, sources, fundingUrl: company.funding?.url || null });
   for (const c of claims) if (!c.verified) issues.push({ rule: c.about === 'company' ? 'unsupported_company_claim' : 'unsupported_candidate_claim', detail: `"${c.claim}": ${c.why}` });

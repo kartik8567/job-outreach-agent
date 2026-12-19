@@ -270,3 +270,9 @@ dialog.app-dialog::backdrop { background: rgba(24, 36, 51, .45); animation: app-
 .progress-items { margin: .5rem 0 0 1.25rem; columns: 2 16rem; column-gap: 2rem; }
 .progress-items li { break-inside: avoid; padding: .125rem 0; }
 .progress-working { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+
+/* Answers to their replies */
+.card-reply-ready { border-left-width: 4px; }
+.reply-ticks li { display: flex; gap: .35rem; align-items: flex-start; margin-bottom: .2rem; }
+.reply-ticks li .icon { flex: none; margin-top: .1rem; }
+.their-message .email-text { max-height: 60vh; overflow: auto; }

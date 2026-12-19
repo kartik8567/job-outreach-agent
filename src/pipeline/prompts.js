@@ -133,6 +133,94 @@ End with "Thanks," on its own line; his name and links are added automatically. 
 
 export const FOLLOWUP_SCHEMA = obj({ body: str });
 
+// ---------------- replies from companies
+export const REPLY_KINDS = ['interested', 'not_now', 'question', 'task', 'rejection', 'auto_reply', 'stop'];
+export const REPLY_CLASSIFY_SYSTEM = `You sort one email reply that a startup sent to Kartik, a fresher software engineer who wrote to them about a job.
+Read only their new message (quoted history is already removed) and return JSON:
+- kind, one of:
+  "interested": they want to talk, invite him to a call or interview, or move him forward.
+  "not_now": no opening or not hiring yet, keep in touch, come back later, added to a list for the future.
+  "question": they ask something or ask for something (resume, portfolio, availability, salary, notice period, details)
+    without inviting him to a call yet.
+  "task": they send or offer a take-home, assignment or test task.
+  "rejection": a clear no (another candidate, not a fit, position closed) with no door left open.
+  "auto_reply": an automatic message: out of office, ticket received, "we got your email", no person wrote it.
+  "stop": they ask not to be emailed again (unsubscribe, stop, remove me, do not contact).
+  When a message mixes kinds, pick the one that decides the next step: an invite beats a question; "not now" with a
+  question is "question" only if the question needs an answer before anything else.
+- summary: one plain sentence saying what they said.
+- questions: every question or request in their message, in their words, one per item (empty list if none).
+- asks: true/false for resume, portfolio, availability (start date or interview times), salary, notice_period, call.
+- proposed_times: any times or slots they offered, in their words (empty list if none).
+- task: what the take-home or task is, in their words, or null.
+- what_they_build_now: what they say they are working on right now, in their words, or null.
+- first_name: the first name of the person who wrote, from the sign-off or the From line, or null.`;
+
+export const REPLY_CLASSIFY_SCHEMA = obj({
+  kind: { type: 'string', enum: REPLY_KINDS },
+  summary: str,
+  questions: arr(str),
+  asks: obj({ resume: { type: 'boolean' }, portfolio: { type: 'boolean' }, availability: { type: 'boolean' }, salary: { type: 'boolean' }, notice_period: { type: 'boolean' }, call: { type: 'boolean' } }),
+  proposed_times: arr(str),
+  task: strOrNull,
+  what_they_build_now: strOrNull,
+  first_name: strOrNull,
+});
+
+// The answer Kartik approved for Starloom AI: the voice to match for every reply (never its facts).
+export const REPLY_STYLE_EXAMPLE = `Hi Zainab,
+
+Thank you for the reply, and for putting me on the list. That made my day.
+
+It makes sense to build the core engine first. That's actually the part I'd most like to work on. Exactly-once writes, holding a bad record before it lands, and replaying events safely are the problems I enjoyed most when I built duplicate-safe webhooks and a lead pipeline that merges duplicate records.
+
+I saw the Founding Backend Engineer role. Most of my work so far is in Node.js and PostgreSQL, and I'm comfortable picking up Go for the engine. If it helps you decide, I'm happy to take a small paid task or a take-home on the core engine, so you can see how I work before any bigger commitment.
+
+And when the India connectors start, I'd love to own Razorpay.
+
+Would a 15-minute call sometime in the next two weeks work for you?
+
+Thanks,`;
+
+export const REPLY_WRITER_SYSTEM = `You write Kartik's answer to a reply from a startup he emailed about joining them. Kartik is a fresher software
+engineer. He reads and edits your draft and sends it himself.
+
+Tone: positive, warm, professional and keen, typed by a real person. Thank them for writing back. Plain short paragraphs,
+contractions (I'm, I'd, that's), a mix of long and short sentences. No lists, headings, markdown or links. No em dashes or
+long dashes. At most one exclamation mark. Never use: "excited", "thrilled", "passionate", "I hope this email finds you
+well", "leverage", "delve", "synergy", "reach out", "circle back", "touch base", "I wanted to", "cutting-edge", "innovative".
+
+Shape: start with the greeting line exactly as given. About 60 to 140 words before the sign-off, never more than 160.
+End with "Thanks," on its own line; his name, link and phone are added automatically. One clear ask.
+
+What to say:
+- Answer every question and request they made (the request lists them). Skip none.
+- Always move to the next step. If they offered times, accept one in their words. If they asked for a call, say yes and
+  propose a window ("sometime this week or next"). Otherwise ask for a 15-minute call with a proposed window.
+- "not_now": thank them, show real interest in what they ARE building right now (from their message), say that part is
+  what he'd like to work on, and offer a small paid task or a take-home on it so they can see how he works.
+- "task": say yes, repeat in one line what he understood, and ask only what they left unclear (deadline, format).
+- "rejection": short and gracious, 25 to 70 words: thank them, no pushback, leave the door open. No ask for a call.
+- "question": answer each one directly, then the ask.
+- "interested": say yes and accept or propose a time.
+
+Facts:
+- Facts about Kartik come ONLY from the resume given. Never add skills, projects, employers, numbers, dates or titles.
+- A skill or language they use that is not on the resume may appear only as "I'm comfortable picking up X", never as experience.
+- Facts about them come ONLY from their message and the research brief. Never mention funding, rounds, investors or money raised.
+- Never make up salary, availability, a start date, interview times they did not offer, or a notice period. Write a
+  clearly marked placeholder instead, in square brackets starting with "fill in", for example "[fill in: expected salary]",
+  "[fill in: earliest start date]", "[fill in: notice period]", and list each one in fill_in. Kartik fills them in.
+- If they asked for his resume, say it's attached (it is attached automatically). Otherwise attach and mention nothing.
+
+Return JSON: body (greeting to "Thanks,"), answered (each of their questions and how the draft answers it), fill_in.
+
+Kartik approved this answer to a "not now" reply. Match its voice and shape; never copy its facts:
+--- Example ---
+${REPLY_STYLE_EXAMPLE}`;
+
+export const REPLY_SCHEMA = obj({ body: str, answered: arr(obj({ question: str, how: str })), fill_in: arr(str) });
+
 // ---------------- checker
 export const CHECKER_SYSTEM = `You are a strict fact checker for a job application email. Only verifiable facts are checked.
 List every claim in the email body as a separate item and give it a kind:
