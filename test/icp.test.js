@@ -195,7 +195,8 @@ test('the gate: a failing company is skipped before research; un-skipping overri
   assert.equal(c.icp.skipped_by_icp, true);
   assert.ok(!llm.calls?.some?.((x) => x.task === 'research_notes'));
   const st = displayStatus({ stage: 'skipped', skipped_by_icp: true, icp_skip_reason: c.icp.skip_reason });
-  assert.match(st.detail, /^Skipped automatically: Looks like not a software business/);
+  assert.equal(st.label, 'Not a fit');
+  assert.match(st.detail, /^not a software business/);
 
   await query(`UPDATE companies SET icp_override=true, stage='found' WHERE id=$1`, [id]);
   assert.equal(await icpGate(id), true);

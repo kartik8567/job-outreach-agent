@@ -9,7 +9,7 @@ import { pool } from './db/pool.js';
 import { migrate } from './db/migrate.js';
 import { config } from './config.js';
 import { runPipeline } from './pipeline/run.js';
-import { discover, cleanFundedNames } from './pipeline/discover.js';
+import { discover, cleanFundedNames, cleanJunkNames } from './pipeline/discover.js';
 import { syncGmail, prepareFollowups } from './pipeline/tracker.js';
 import { repairDomains } from './pipeline/domains.js';
 import { processCompany } from './pipeline/run.js';
@@ -72,7 +72,7 @@ async function main() {
   } else if (cmd === 'repair-domains') {
     out = await repairDomains();
   } else if (cmd === 'clean-funded') {
-    out = await withLock('discover', () => cleanFundedNames({ dryRun: rest.includes('--dry-run') }), { ttlSeconds: 600, onBusy: () => ({ skipped: 'a discovery run is in progress; try again later' }) });
+    out = await withLock('discover', async () => ({ ...(await cleanFundedNames({ dryRun: rest.includes('--dry-run') })), junk: await cleanJunkNames({ dryRun: rest.includes('--dry-run') }) }), { ttlSeconds: 600, onBusy: () => ({ skipped: 'a discovery run is in progress; try again later' }) });
   } else if (cmd === 'recheck') {
     const ids = arg('emails')
       ? arg('emails').split(',').map(Number)

@@ -4,6 +4,7 @@
 // Links in alerts are tracking/redirect links: they are kept only as the "Apply link" for Kartik and are
 // never fetched (and linkedin.com is never fetched at all).
 import { htmlToText, decodeEntities } from '../lib/html.js';
+import { isJunkCompanyName } from '../lib/names.js';
 
 // Sender patterns (From: header). Gmail's from: operator matches an address or a domain.
 //   LinkedIn: jobalerts-noreply@linkedin.com (saved-search alerts), jobs-noreply@linkedin.com (recommendations)
@@ -41,7 +42,7 @@ export function gmailQuery(platforms = Object.keys(ALERT_PLATFORMS), days = 3) {
 const CITY = /\b(remote|india|delhi|new delhi|ncr|gurugram|gurgaon|noida|bengaluru|bangalore|mumbai|pune|hyderabad|chennai|kolkata|ahmedabad|work from home|wfh|hybrid|on-?site)\b/i;
 const AGO = /\b(\d+)\s*(minute|hour|day|week|month)s?\s+ago\b/i;
 const POSTED = /\b(\d+)\s*(minute|hour|day|week|month)s?\s+ago\b|\bjust (now|posted)\b|\btoday\b|\byesterday\b|\bposted\b/i;
-const NOISE = /^(view job|apply( now)?|see (all )?jobs?|easy apply|actively recruiting|promoted|new|be an early applicant|\d+ applicants?|save|share|unsubscribe|manage alerts?|view all|see more|more jobs?)$/i;
+const NOISE = /^(view jobs?|apply( now)?|see (all )?jobs?|easy apply|actively recruiting|promoted|new|be an early applicant|\d+ applicants?|\d+ connections?|\d+ (school|company) alumni.*|save|share|unsubscribe|manage alerts?|edit (job )?alert|view all|see more|more jobs?)$/i;
 const EXP = /\b\d+\s*(-|to|–)\s*\d+\s*(yrs?|years?)\b|\bfresher\b/i;
 
 function postedAt(text, received) {
@@ -84,7 +85,7 @@ export function parseAlertHtml(html, { platform, received = null } = {}) {
     const after = htmlToText(src.slice((titled || last).end, nextOther ? nextOther.start : (titled || last).end + 1500))
       .split('\n').map((l) => l.trim()).filter((l) => l && !NOISE.test(l) && l !== title);
     const parts = after.slice(0, 5).flatMap(splitLine);
-    const company = parts.find((x) => !CITY.test(x) && !POSTED.test(x) && !EXP.test(x) && !/[₹$]|lpa|salary/i.test(x) && x.length <= 80) || null;
+    const company = parts.find((x) => !CITY.test(x) && !POSTED.test(x) && !EXP.test(x) && !/[₹$]|lpa|salary/i.test(x) && x.length <= 80 && !isJunkCompanyName(x)) || null;
     const location = parts.filter((x) => CITY.test(x)).join(', ') || null;
     if (!company) continue;
     jobs.push({ title, company, location: location || '', url: a.href, postedAt: postedAt(after.slice(0, 6).join(' '), received), description: after.slice(0, 6).join('. '), source: `alert:${platform}` });

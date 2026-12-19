@@ -35,18 +35,23 @@ export async function scheduleTick(now = new Date()) {
   return out;
 }
 
-export async function runOneJob() {
-  const job = await claim();
+export async function runOneJob({ types = null } = {}) {
+  const job = await claim({ types });
   if (!job) return null;
   const fn = handlers[job.type];
+  // Job heartbeat: a running job touches locked_at every 30 s, so a job left behind by a stopped worker (a restart,
+  // a rebuild) is picked up again after 3 minutes instead of looking "running" for half an hour.
+  const hb = setInterval(() => { query(`UPDATE jobs SET locked_at=now() WHERE id=$1 AND status='running'`, [job.id]).catch(() => {}); }, 30_000);
   try {
     if (!fn) throw new Error(`Unknown job type ${job.type}`);
-    const result = await fn(job.payload || {});
+    const result = await fn(job.payload || {}, { jobId: job.id });
     await complete(job.id, result);
     log.info('job done', { id: job.id, type: job.type });
   } catch (err) {
     const retry = await fail(job, err);
     log.error('job failed', { id: job.id, type: job.type, error: err.message, retry });
+  } finally {
+    clearInterval(hb);
   }
   return job;
 }
@@ -67,6 +72,19 @@ async function main() {
   };
   beat();
   const beatTimer = setInterval(beat, 10_000);
+  // Send lane: emails Kartik pressed Send on go out on time even while a long pipeline run holds the main loop.
+  // Each send re-checks every rule inside its own transaction, so two lanes can never send the same email twice.
+  const sendLane = (async () => {
+    while (!stopping) {
+      try {
+        const job = await runOneJob({ types: ['send_email'] });
+        if (!job) await new Promise((r) => setTimeout(r, 2000));
+      } catch (err) {
+        log.error('send lane error', { error: err.message });
+        await new Promise((r) => setTimeout(r, 5000));
+      }
+    }
+  })();
   let lastTick = 0;
   while (!stopping) {
     try {
@@ -79,6 +97,7 @@ async function main() {
     }
   }
   clearInterval(beatTimer);
+  await sendLane;
   await pool.end();
   log.info('worker stopped');
 }

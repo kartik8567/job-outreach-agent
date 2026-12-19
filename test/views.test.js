@@ -34,7 +34,7 @@ const call = (method, path, body) => fetch(`${base}${path}`, {
 
 test('statuses use plain words, a tone and an icon', () => {
   const now = Date.parse('2026-12-17T10:00:00Z');
-  assert.equal(displayStatus({ stage: 'found' }).label, 'Queued');
+  assert.equal(displayStatus({ stage: 'found' }).label, 'Waiting to be checked');
   assert.equal(displayStatus({ stage: 'found', busy: true }).label, 'Researching');
   assert.equal(displayStatus({ stage: 'contact_found', busy: true }).label, 'Writing email');
   assert.equal(displayStatus({ stage: 'email_ready' }).label, 'Ready for review');
@@ -62,7 +62,7 @@ test('next run time is today before the scheduled time, tomorrow after a finishe
   assert.equal(nextRunAt({ scheduleTime: '09:00', tz: 'Asia/Kolkata', now, ranToday: true }), '2026-12-18T03:30:00.000Z');
 });
 
-test('needs-you puts replies and checks before errors and websites', () => {
+test('needs-you puts replies and checks before errors; a missing website is not a to-do', () => {
   const items = needsYou([
     { id: 1, name: 'A', status: { key: 'needs_website' } },
     { id: 2, name: 'B', status: { key: 'error', detail: 'x' } },
@@ -70,7 +70,7 @@ test('needs-you puts replies and checks before errors and websites', () => {
     { id: 4, name: 'D', status: { key: 'replied' } },
     { id: 5, name: 'E', status: { key: 'queued' } },
   ]);
-  assert.deepEqual(items.map((i) => i.companyId), [4, 3, 2, 1]);
+  assert.deepEqual(items.map((i) => i.companyId), [4, 3, 2]);
   assert.equal(items.find((i) => i.kind === 'error').action.api, '/api/companies/2/retry');
 });
 
@@ -88,6 +88,9 @@ test('home returns the run status, spend vs budget, the needs-you queue and the 
   assert.ok(h.needs.some((n) => n.kind === 'review' || n.kind === 'check'));
   assert.ok(h.columns.find((c) => c.key === 'ready').items.every((i) => i.status && i.status.label));
   assert.ok(JSON.stringify(h).indexOf('sk-ant') === -1);
+  // Today's plain "In progress" groups: every company not yet emailed is in one group.
+  for (const k of ['working', 'waiting', 'researched', 'writing', 'website', 'noEmail', 'notFit']) assert.ok(Array.isArray(h.inProgress[k]), k);
+  assert.ok(Array.isArray(h.emails) && Array.isArray(h.replies));
 });
 
 test('activity groups what happened and what it cost by day', async () => {

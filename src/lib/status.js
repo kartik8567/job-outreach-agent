@@ -25,6 +25,19 @@ export function plainError(msg) {
   return m.length > 200 ? `${m.slice(0, 200)}...` : m;
 }
 
+// "Looks like not a software business (model check: ...)" -> "not a software business"
+export function shortReason(reason) {
+  let r = String(reason || '').trim();
+  if (!r) return null;
+  const score = /^ICP score (\d+) is below (\d+)/i.exec(r);
+  if (score) return `fit score ${score[1]} of 100, needs ${score[2]}`;
+  r = r.replace(/^looks like (an? )?/i, (_, art) => (art ? art : ''));
+  r = r.replace(/\s*\((?:model check|weakest)[^)]*\)\s*$/i, '').replace(/\s*\([^)]{31,}\)\s*$/, '');
+  if (/^anonymous job-board listing/i.test(r)) return 'an anonymous job-board listing with no company website';
+  r = r.replace(/\.$/, '');
+  return r.length > 90 ? `${r.slice(0, 87).trim()}...` : r;
+}
+
 const daysSince = (d, now = Date.now()) => (d ? Math.max(0, Math.floor((now - new Date(d).getTime()) / 86400_000)) : null);
 
 // Where a company came from, in plain words ("Found via funding news: YourStory").
@@ -53,11 +66,11 @@ export function displayStatus(row, { now = Date.now(), followupDays = 6 } = {}) 
   }
   switch (s) {
     case 'domain_unverified':
-      return { key: 'needs_website', label: 'Website needed', tone: 'warn', icon: 'globe', detail: `${sourceLabel(row.source, row.funding_publisher)}. Its website could not be found automatically; set it so it can be researched.` };
-    case 'found': return { key: 'queued', label: 'Queued', tone: 'neutral', icon: 'clock', detail: 'Waiting for the next run to research it' };
-    case 'researched': return { key: 'researched', label: 'Researched', tone: 'neutral', icon: 'search', detail: 'Contact search is next' };
-    case 'contact_found': return { key: 'contact', label: 'Contact found', tone: 'neutral', icon: 'user', detail: 'Email writing is next' };
-    case 'no_contact': return { key: 'no_contact', label: 'No public contact', tone: 'muted', icon: 'minus', detail: 'No public hiring address. Apply on their careers page.' };
+      return { key: 'needs_website', label: 'Couldn\'t find a website', tone: 'warn', icon: 'globe', detail: `${sourceLabel(row.source, row.funding_publisher)}. Its website could not be found automatically; pick or type it so it can be researched.` };
+    case 'found': return { key: 'queued', label: 'Waiting to be checked', tone: 'neutral', icon: 'clock', detail: 'The next run checks if it fits you, then researches it' };
+    case 'researched': return { key: 'researched', label: 'Researched', tone: 'neutral', icon: 'search', detail: 'Looking for an email address next' };
+    case 'contact_found': return { key: 'contact', label: 'Email address found', tone: 'neutral', icon: 'user', detail: 'The email is written next' };
+    case 'no_contact': return { key: 'no_contact', label: 'No email address found', tone: 'muted', icon: 'minus', detail: 'No public hiring address. Apply on their careers page.' };
     case 'email_ready': {
       const why = [];
       if (row.checker_passed === false) why.push('the fact checker flagged a claim');
@@ -68,7 +81,7 @@ export function displayStatus(row, { now = Date.now(), followupDays = 6 } = {}) 
       }
       return { key: 'ready', label: 'Ready for review', tone: 'accent', icon: 'mail', detail: 'Read it, then press Send (or create a Gmail draft)' };
     }
-    case 'drafted': return { key: 'drafted', label: 'Draft in Gmail', tone: 'progress', icon: 'inbox', detail: 'Press Send on the review screen, or send the draft from Gmail' };
+    case 'drafted': return { key: 'drafted', label: 'Draft saved in Gmail', tone: 'progress', icon: 'inbox', detail: 'Press Send on the review screen, or send the draft from Gmail' };
     case 'sent': {
       if (row.followup_status === 'ready') return { key: 'followup', label: 'Follow-up ready', tone: 'accent', icon: 'reply', detail: 'No reply yet. A short follow-up is ready to review.' };
       if (row.followup_status === 'drafted') return { key: 'followup_drafted', label: 'Follow-up in Gmail', tone: 'progress', icon: 'inbox', detail: 'Follow-up draft is in Gmail' };
@@ -79,7 +92,12 @@ export function displayStatus(row, { now = Date.now(), followupDays = 6 } = {}) 
     case 'replied': return { key: 'replied', label: 'Replied', tone: 'good', icon: 'reply', detail: 'They wrote back. Read the reply in Gmail.' };
     case 'interview': return { key: 'interview', label: 'Interview', tone: 'good', icon: 'star', detail: 'Interview in progress' };
     case 'rejected': return { key: 'rejected', label: 'Rejected', tone: 'muted', icon: 'x', detail: 'Closed' };
-    case 'skipped': return { key: 'skipped', label: 'Skipped', tone: 'muted', icon: 'skip', detail: row.skipped_by_icp ? `Skipped automatically: ${row.icp_skip_reason || 'below the ICP threshold'}` : 'You skipped this company' };
+    case 'skipped': {
+      if (row.skip_by === 'duplicate check') return { key: 'skipped', label: 'Already emailed', tone: 'muted', icon: 'skip', detail: row.skip_reason || 'Already emailed under another name or address' };
+      if (row.skipped_by_icp) return { key: 'skipped', label: 'Not a fit', tone: 'muted', icon: 'skip', detail: shortReason(row.icp_skip_reason) || 'Below your fit score' };
+      if (row.skip_by && row.skip_by !== 'kartik') return { key: 'skipped', label: 'Not a fit', tone: 'muted', icon: 'skip', detail: shortReason(row.skip_reason) || 'Skipped automatically' };
+      return { key: 'skipped', label: 'Not a fit', tone: 'muted', icon: 'skip', detail: 'You marked it as not a fit' };
+    }
     case 'suppressed': return { key: 'suppressed', label: 'Do not contact', tone: 'muted', icon: 'ban', detail: 'On the suppression list' };
     default: return { key: s, label: s, tone: 'neutral', icon: 'dot', detail: '' };
   }
@@ -87,9 +105,9 @@ export function displayStatus(row, { now = Date.now(), followupDays = 6 } = {}) 
 
 // Stage events -> a short timeline for the company page.
 const STAGE_WORDS = {
-  found: 'Found', domain_unverified: 'Needed a website', researched: 'Researched', contact_found: 'Contact found', no_contact: 'No public contact',
-  email_ready: 'Email written', drafted: 'Draft created in Gmail', sent: 'Sent by you', replied: 'They replied', interview: 'Interview',
-  rejected: 'Rejected', skipped: 'Skipped', suppressed: 'Added to do-not-contact',
+  found: 'Found', domain_unverified: 'Needed a website', researched: 'Researched', contact_found: 'Email address found', no_contact: 'No email address found',
+  email_ready: 'Email written', drafted: 'Draft saved in Gmail', sent: 'Sent by you', replied: 'They replied', interview: 'Interview',
+  rejected: 'Rejected', skipped: 'Not a fit', suppressed: 'Added to do-not-contact',
 };
 export function timeline(events) {
   const out = [];

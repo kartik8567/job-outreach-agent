@@ -1,6 +1,6 @@
 // Review screen for one company: email editor with live rule checks, why this company, the tailored resume, history.
-import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce, fixControls, freeFixMessage, categoryBadge, STALE_DRAFT_TEXT } from './app.js?v=20261218j';
-import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261218j';
+import { el, icon, api, header, modeChips, statusPill, trackPill, badge, toast, act, confirmDialog, formDialog, withBusy, disable, skeleton, emptyState, extLink, hostOf, usd, inr, fmtDate, rel, pollUntil, debounce, revealOnce, fixControls, freeFixMessage, categoryBadge, STALE_DRAFT_TEXT } from './app.js?v=20261219a';
+import { checkRules, BODY_MIN_WORDS, BODY_MAX_WORDS } from './rules.js?v=20261219a';
 
 const chips = header('home');
 const main = document.getElementById('main');
@@ -129,21 +129,21 @@ function banners() {
       D.company.careers_url ? el('a', { class: 'btn btn-sm btn-primary', href: D.company.careers_url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Careers page') : null,
       el('button', { type: 'button', class: 'btn btn-sm', onclick: editContact }, icon('plus'), 'Add contact')));
   }
-  if (k === 'queued') out.push(banner('info', 'clock', 'Waiting to be researched', 'It will be picked up in the next daily run, or start it now.',
+  if (k === 'queued') out.push(banner('info', 'clock', 'Waiting to be checked', 'The next run checks if it fits you and researches it, or start it now.',
     el('button', { type: 'button', class: 'btn btn-sm btn-primary', onclick: (e) => retry(e.currentTarget, 'Research started') }, icon('play'), 'Research now')));
   if (k === 'skipped') {
     const auto = D.company.icp?.skipped_by_icp;
     const last = D.events.find((e) => e.kind === 'stage' && e.detail?.stage === 'skipped');
     const by = last?.detail?.by;
     if (!auto && by && by !== 'kartik') {
-      out.push(banner('info', 'skip', by === 'duplicate check' ? 'Skipped: this company was already emailed' : 'Skipped automatically', last.detail.reason || null,
+      out.push(banner('info', 'skip', by === 'duplicate check' ? 'Already emailed: left alone' : 'Not a fit', last.detail.reason || null,
         el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => unskip(e.currentTarget) }, 'Undo skip')));
       return out;
     }
     out.push(auto
-      ? banner('info', 'skip', 'Skipped automatically', `${D.company.icp.skip_reason || 'Below the ICP threshold'}. Un-skip it if you think it is worth writing to: the ICP check will not skip it again.`,
-        el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => unskip(e.currentTarget) }, 'Un-skip'))
-      : banner('info', 'skip', 'You skipped this company', null, el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => unskip(e.currentTarget) }, 'Undo skip')));
+      ? banner('info', 'skip', 'Not a fit', `${D.company.icp.skip_reason || 'Below your fit score'}. If you think it is worth writing to, press "It is a fit": the fit check will not drop it again.`,
+        el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => unskip(e.currentTarget) }, 'It is a fit'))
+      : banner('info', 'skip', 'You marked this company as not a fit', null, el('button', { type: 'button', class: 'btn btn-sm', onclick: (e) => unskip(e.currentTarget) }, 'Undo')));
   }
   if (k === 'suppressed') out.push(banner('info', 'ban', 'On the do-not-contact list', 'Nothing will ever be drafted to this domain. Remove it in Settings if that was a mistake.'));
   return out;
@@ -374,7 +374,7 @@ function actionsBar(email) {
   }
   bar.append(el('span', { class: 'spacer' }));
   if (!['skipped', 'suppressed', 'interview', 'rejected'].includes(D.company.stage)) {
-    bar.append(el('button', { type: 'button', class: 'btn btn-sm btn-ghost-danger', onclick: (e) => skip(e.currentTarget) }, icon('skip'), 'Skip'));
+    bar.append(el('button', { type: 'button', class: 'btn btn-sm btn-ghost-danger', onclick: (e) => skip(e.currentTarget) }, icon('skip'), 'Not a fit'));
   }
   return bar;
 }
@@ -662,11 +662,11 @@ function editContact() {
 }
 
 async function skip(btn) {
-  const ok = await confirmDialog({ title: `Skip ${D.company.name}?`, body: 'It leaves the queue and nothing more is drafted. You can undo this.', confirm: 'Skip company', danger: true });
+  const ok = await confirmDialog({ title: `Mark ${D.company.name} as not a fit?`, body: 'It leaves your to-do list and nothing more is written to it. You can undo this.', confirm: 'Not a fit', danger: true });
   if (!ok) return;
-  const out = await act(btn, 'Skipping', () => api('POST', `/api/companies/${companyId}/skip`));
+  const out = await act(btn, 'Saving', () => api('POST', `/api/companies/${companyId}/skip`));
   if (!out) return;
-  toast(`${D.company.name} skipped`, { tone: 'info', action: { label: 'Undo', run: () => unskip(null) } });
+  toast(`${D.company.name} marked as not a fit`, { tone: 'info', action: { label: 'Undo', run: () => unskip(null) } });
   const q = queue().filter((id) => id !== companyId);
   sessionStorage.setItem('reviewQueue', JSON.stringify(q));
   await load();

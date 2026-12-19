@@ -54,11 +54,15 @@ export async function companyRows(where = 'TRUE', params = []) {
        e.id AS email_id, e.needs_review, e.status AS email_status, e.sent_at, e.replied_at, e.reply_snippet, e.subject,
        (e.checker->>'passed')::boolean AS checker_passed, (e.rules->>'passed')::boolean AS rules_passed,
        f.status AS followup_status, f.id AS followup_id,
+       c.icp->'website' AS website_help,
+       sk.detail->>'by' AS skip_by, sk.detail->>'reason' AS skip_reason,
        EXISTS (SELECT 1 FROM run_locks l WHERE l.name = 'company:' || c.id AND l.locked_until > now()) AS busy
      FROM companies c
      LEFT JOIN emails e ON e.company_id=c.id AND e.kind='initial'
      LEFT JOIN emails f ON f.company_id=c.id AND f.kind='followup'
      LEFT JOIN contacts k ON k.company_id=c.id AND k.is_primary
+     LEFT JOIN LATERAL (SELECT ev.detail FROM events ev WHERE ev.company_id=c.id AND ev.kind='stage' AND ev.detail->>'stage'='skipped' AND c.stage='skipped'
+       ORDER BY ev.id DESC LIMIT 1) sk ON TRUE
      WHERE ${where}
      ORDER BY c.updated_at DESC`, params);
   return rows.map((r) => ({ ...r, status: displayStatus(r, { followupDays: settings.followupDays }) }));
@@ -91,7 +95,7 @@ export function needsYou(rows, emailRows = []) {
     else if (st.key === 'ready') items.push({ ...base, priority: 2, kind: 'review', title: `Email to ${r.name} is ready`, detail: r.subject || st.detail, action: review(r.email_id) });
     else if (st.key === 'followup') items.push({ ...base, priority: 3, kind: 'followup', title: `Follow-up for ${r.name}`, detail: st.detail, action: { label: 'Review', href: `/company/${r.id}` } });
     else if (st.key === 'error') items.push({ ...base, priority: 4, kind: 'error', title: `${r.name}: something went wrong`, detail: st.detail, action: { label: 'Retry', api: `/api/companies/${r.id}/retry` } });
-    else if (st.key === 'needs_website') items.push({ ...base, priority: 5, kind: 'website', title: `Set ${r.name}'s website`, detail: st.detail, action: { label: 'Set website', href: `/company/${r.id}` } });
+    // Companies whose website could not be found are not a to-do: they sit in Today's quiet "Couldn't find a website" list.
   }
   return items.sort((a, b) => a.priority - b.priority);
 }
@@ -125,6 +129,24 @@ async function spend() {
   return { todayUsd: today, monthUsd: month, totalUsd: total, avgPerCompanyUsd: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0, usdToInr: USD_TO_INR };
 }
 
+// Today's short "In progress" list, in plain words. Every company not yet emailed sits in exactly one group.
+export function inProgress(rows) {
+  const pick = (r, extra = {}) => ({ id: r.id, name: r.name, detail: r.status?.detail || null, ...extra });
+  const g = { working: [], waiting: [], researched: [], writing: [], website: [], noEmail: [], notFit: [] };
+  for (const r of rows) {
+    if (r.status?.key === 'working') g.working.push(pick(r, { doing: r.status.label }));
+    else if (r.stage === 'found') g.waiting.push(pick(r));
+    else if (r.stage === 'researched') g.researched.push(pick(r));
+    else if (r.stage === 'contact_found') g.writing.push(pick(r));
+    else if (r.stage === 'domain_unverified') {
+      const w = r.website_help || {};
+      g.website.push(pick(r, { candidates: (w.candidates || []).slice(0, 3).map((c) => ({ url: c.url, why: c.why || null, title: c.title || null })), tried: (w.tried || []).slice(0, 3) }));
+    } else if (r.stage === 'no_contact') g.noEmail.push(pick(r, { careers_url: r.careers_url || null }));
+    else if (['skipped', 'suppressed'].includes(r.stage)) g.notFit.push(pick(r, { label: r.status?.label }));
+  }
+  return g;
+}
+
 export function mountViews(app, { wrap, idParam, COLUMNS }) {
   app.get('/api/home', wrap(async (_req, res) => {
     const settings = await getSettings();
@@ -154,6 +176,10 @@ export function mountViews(app, { wrap, idParam, COLUMNS }) {
       send: await sendStatus(),
       review: await reviewCounts(list),
       needs: needsYou(rows, list.rows),
+      inProgress: inProgress(rows),
+      emails: list.rows.map((m) => ({ id: m.id, company_id: m.company_id, company: m.company, kind: m.kind, tab: m.tab, to_email: m.to_email,
+        subject: m.subject, sent_at: m.sent_at, scheduled_at: m.scheduled_at, reason: m.reason || null, replied: m.replied })),
+      replies: rows.filter((r) => r.stage === 'replied' || r.stage === 'interview' || r.replied_at).map((r) => ({ id: r.id, name: r.name, snippet: r.reply_snippet || null, at: r.replied_at, email_id: r.email_id })),
       counts,
       columns: COLUMNS.map((col) => ({ key: col.key, title: col.title, items: rows.filter((r) => col.stages.includes(r.stage)) })),
       closed: rows.filter((r) => ['skipped', 'suppressed', 'no_contact'].includes(r.stage)),

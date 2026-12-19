@@ -8,7 +8,7 @@ import { getSettings, logEvent } from '../lib/store.js';
 export const TABS = ['review', 'ready', 'queued', 'sent', 'replied', 'followup', 'fix', 'skipped', 'bounced'];
 export const TAB_LABELS = {
   review: 'To review', ready: 'Ready to send', queued: 'Queued', sent: 'Sent', replied: 'Replied', followup: 'Follow-up due',
-  fix: 'Needs fix', skipped: 'Skipped', bounced: 'Bounced',
+  fix: 'Needs a small fix', skipped: 'Not a fit', bounced: 'Bounced',
 };
 // Blockers Kartik has to act on; the cap and the bounce pause only delay a send.
 const NEEDS_ACTION = new Set(['rules', 'needs_review', 'contact', 'deliverability', 'suppressed', 'state', 'parent']);

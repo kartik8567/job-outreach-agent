@@ -18,7 +18,7 @@ import { setCompanyDomain } from '../pipeline/domains.js';
 import { screenCompany } from '../pipeline/icp.js';
 import { ICP_RULE_LABELS } from '../lib/icp-rules.js';
 import { refreshStoredChecker, briefSourceSet } from '../pipeline/checker.js';
-import { findContacted } from '../pipeline/contacted.js';
+import { findContacted, contactedReason } from '../pipeline/contacted.js';
 import { emailTab, TAB_LABELS } from './emails.js';
 import { cleanUrl } from '../pipeline/research.js';
 import { writeEmail, saveEditedEmail } from '../pipeline/writer.js';
@@ -33,6 +33,7 @@ import { autoFixEmail, freeFixEmail, fixEstimate, withinDailyBudget } from '../p
 import { findWebsiteNow } from '../pipeline/website.js';
 import { mountEmailRoutes } from './emails.js';
 import { sourceNotes } from '../sources/jobapis.js';
+import { mountLive } from './live.js';
 
 const safeSignature = () => { try { return signature(); } catch { return ''; } };
 
@@ -40,13 +41,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.resolve(here, '../../public');
 
 export const COLUMNS = [
-  { key: 'found', title: 'Found', stages: ['found', 'domain_unverified'] },
+  { key: 'found', title: 'Waiting to be checked', stages: ['found', 'domain_unverified'] },
   { key: 'researched', title: 'Researched', stages: ['researched'] },
-  { key: 'contact', title: 'Contact found', stages: ['contact_found', 'no_contact'] },
-  { key: 'ready', title: 'Email ready', stages: ['email_ready'] },
-  { key: 'drafted', title: 'Draft in Gmail', stages: ['drafted'] },
+  { key: 'contact', title: 'Email address', stages: ['contact_found', 'no_contact'] },
+  { key: 'ready', title: 'Email written', stages: ['email_ready'] },
+  { key: 'drafted', title: 'Draft saved in Gmail', stages: ['drafted'] },
   { key: 'sent', title: 'Sent', stages: ['sent'] },
-  { key: 'done', title: 'Replied / Interview / Rejected', stages: ['replied', 'interview', 'rejected'] },
+  { key: 'done', title: 'Replied', stages: ['replied', 'interview', 'rejected'] },
 ];
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -164,6 +165,7 @@ export function createApp() {
   app.get('/activity', (_req, res) => res.sendFile(path.join(PUBLIC, 'activity.html')));
   app.get('/emails', (_req, res) => res.sendFile(path.join(PUBLIC, 'emails.html')));
   app.get('/review', (_req, res) => res.sendFile(path.join(PUBLIC, 'review.html')));
+  app.get('/board', (_req, res) => res.sendFile(path.join(PUBLIC, 'board.html')));
 
   app.get('/oauth/google/start', wrap(async (_req, res) => {
     if (config.mockMode) return res.redirect('/settings?gmail=mock');
@@ -244,6 +246,9 @@ export function createApp() {
 
   app.post('/api/companies', wrap(async (req, res) => {
     const c = await addCompanyManually(req.body || {});
+    // Already emailed (this row, or the same company under another name or address): say so, never start it again.
+    const dup = c.contacted || (!c.created ? await findContacted({ companyId: c.id }) : null);
+    if (dup) return res.status(200).json({ id: dup.company_id || c.id, created: false, contacted: dup, message: contactedReason(dup) });
     if (req.body?.process) await enqueue('process_company', { companyId: c.id });
     res.status(201).json({ id: c.id, created: c.created });
   }));
@@ -438,6 +443,11 @@ export function createApp() {
     if (!['pipeline', 'discover', 'sync_gmail'].includes(type)) throw Object.assign(new Error('Unknown run type'), { status: 400 });
     const limit = req.body?.limit != null ? Number(req.body.limit) : undefined;
     if (limit !== undefined && (!Number.isInteger(limit) || limit < 0 || limit > 50)) throw Object.assign(new Error('limit must be 0-50'), { status: 400 });
+    // One run at a time: pressing Run now while a run is queued or running shows that run instead of starting another.
+    if (type === 'pipeline') {
+      const { rows: [busy] } = await query(`SELECT id FROM jobs WHERE type IN ('pipeline','daily_run') AND status IN ('queued','running') ORDER BY id DESC LIMIT 1`);
+      if (busy) return res.json({ job: busy.id, already: true });
+    }
     res.json({ job: await enqueue(type, { limit }) });
   }));
 
@@ -463,6 +473,7 @@ export function createApp() {
   }));
 
   mountViews(app, { wrap, idParam, COLUMNS });
+  mountLive(app, { wrap });
   mountEmailRoutes(app, { wrap, idParam });
 
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));

@@ -13,6 +13,7 @@ import { autoDraftReady } from './drafts.js';
 import { buildTailoredResume } from '../resume/service.js';
 import { syncGmail, prepareFollowups } from './tracker.js';
 import { icpGate, screenCompany } from './icp.js';
+import { progressReporter } from './progress.js';
 
 const MAX_ATTEMPTS = 3;
 
@@ -104,33 +105,79 @@ export async function selectCompanies(limit, { funded = 0 } = {}) {
 
 // Scores companies that were found but never ICP-checked (free homepage fetch; a tiny Haiku call only when
 // the site is ambiguous, capped per day). Failing ones are skipped with the reason before any research money is spent.
-export async function screenNew(limit) {
-  const { rows } = await query(`SELECT id FROM companies WHERE stage='found' AND icp_checked_at IS NULL AND NOT icp_override ORDER BY created_at DESC LIMIT $1`, [limit]);
+export async function screenNew(limit, { progress = null } = {}) {
+  const { rows } = await query(`SELECT id, name FROM companies WHERE stage='found' AND icp_checked_at IS NULL AND NOT icp_override ORDER BY created_at DESC LIMIT $1`, [limit]);
   const out = { checked: 0, skipped: 0 };
+  await progress?.step('icp', { total: rows.length, done: 0 });
   for (const r of rows) {
+    await progress?.current({ id: r.id, name: r.name, doing: 'Checking if it fits you' });
     try {
       const x = await screenCompany(r.id);
       out.checked++;
       if (x?.action === 'skipped') out.skipped++;
     } catch (err) { log.warn('icp check failed', { companyId: r.id, error: err.message }); }
+    if (progress) {
+      const st = progress.data.steps.icp;
+      progress.count('notFit', out.skipped - st.notFit);
+      await progress.update('icp', { done: st.done + 1, fit: out.checked - out.skipped, notFit: out.skipped });
+    }
   }
+  await progress?.done('icp');
   return out;
 }
 
-export async function runPipeline({ limit, withDiscover = true, withSync = true } = {}) {
+const DOING = { found: 'Researching', researched: 'Looking for an email address', contact_found: 'Writing the email' };
+
+// After one company: what happened to it, for the live counts.
+async function tally(progress, id, result) {
+  const { rows: [c] } = await query('SELECT stage FROM companies WHERE id=$1', [id]);
+  const r = progress.data.steps;
+  progress.update('research', { done: r.research.done + 1 });
+  if (c?.stage === 'email_ready' || result === 'email_ready') {
+    progress.count('emailsReady');
+    progress.update('write', { total: r.write.total + 1, done: r.write.done + 1 });
+  } else if (result === 'no_contact') progress.count('noEmail');
+  else if (result === 'skipped') {
+    const { rows: [ev] } = await query(`SELECT detail->>'by' AS by FROM events WHERE company_id=$1 AND kind='stage' ORDER BY id DESC LIMIT 1`, [id]);
+    progress.count(ev?.by === 'duplicate check' ? 'alreadyEmailed' : 'notFit');
+  } else if (result === 'error') {
+    progress.count('errors');
+    if (c?.stage === 'contact_found') progress.update('write', { total: r.write.total + 1 });
+  }
+}
+
+// progress: a progressReporter (progress.js); the worker passes one tied to the job row so Today shows the run live.
+export async function runPipeline({ limit, withDiscover = true, withSync = true, progress = progressReporter() } = {}) {
   const settings = await getSettings();
   const n = Number.isInteger(limit) ? limit : settings.dailyLimit;
   const report = { limit: n };
+  const started = new Date(progress.data.startedAt);
+  await progress.step('discover');
   if (withDiscover) report.discover = await discover();
-  report.icp = await screenNew(n * 3);
+  const { rows: [nf] } = await query('SELECT count(*)::int AS n FROM companies WHERE created_at >= $1', [started]);
+  await progress.done('discover', { found: nf.n, skipped: !withDiscover });
+  report.icp = await screenNew(n * 3, { progress });
   const ids = await selectCompanies(n, { funded: Math.min(settings.fundedPerDay ?? 0, n) });
+  await progress.step('research', { total: ids.length, done: 0 });
+  progress.data.steps.write.state = 'running';
   report.processed = [];
-  for (const id of ids) report.processed.push({ id, stage: await processCompany(id) });
+  for (const id of ids) {
+    const { rows: [c] } = await query('SELECT name, stage FROM companies WHERE id=$1', [id]);
+    await progress.current({ id, name: c?.name, doing: DOING[c?.stage] || 'Working on it' });
+    const stage = await processCompany(id);
+    report.processed.push({ id, stage });
+    await tally(progress, id, stage);
+  }
+  await progress.done('research');
+  await progress.done('write');
+  await progress.current({ id: null, name: null, doing: withSync ? 'Saving drafts and checking Gmail for replies' : 'Saving drafts' });
   report.drafts = await autoDraftReady();
   if (withSync) {
     report.sync = await syncGmail();
     report.followups = await prepareFollowups();
   }
+  await progress.finish();
+  report.summary = progress.data.summary;
   log.info('pipeline done', { limit: n, processed: report.processed.length });
   return report;
 }

@@ -1,7 +1,7 @@
 // Review queue: one email at a time with its tailored resume and why the company was chosen.
 // Send (one click, then the next email), Save & next, Skip (with undo), Edit inline. Keys: S send, N next, E edit, K skip.
 // Each send is its own click; there is no bulk send.
-import { el, icon, api, header, modeChips, skeleton, emptyState, badge, act, toast, disable, fmtTime, statusPill, fixControls, freeFixMessage, STALE_DRAFT_TEXT } from './app.js?v=20261218j';
+import { el, icon, api, header, modeChips, skeleton, emptyState, badge, act, toast, disable, fmtTime, statusPill, fixControls, freeFixMessage, STALE_DRAFT_TEXT } from './app.js?v=20261219a';
 
 const chips = header('review');
 const main = document.getElementById('main');

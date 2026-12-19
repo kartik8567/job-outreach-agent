@@ -1,6 +1,7 @@
 // Track B: startups that raised money recently, from free public RSS feeds. Parsed in code (no LLM, no
 // search cost). Each feed answered HTTP 200 to a plain GET on 2026-12-17.
 import { decodeEntities, htmlToText } from '../lib/html.js';
+import { isJunkCompanyName } from '../lib/names.js';
 
 const GNEWS = (q) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-IN&gl=IN&ceid=IN:en`;
 export const FUNDING_FEEDS = [
@@ -108,7 +109,7 @@ export function cleanCompanyName(raw) {
   for (let prev = null; prev !== s;) { prev = s; s = s.replace(TRAILING, '').trim(); }
   s = s.replace(/^the\s+/i, '').trim();
   if (!s || words(s).length > 5 || !/^[A-Z0-9]/.test(s) || /\d{3,}/.test(s)) return null;
-  if (isGenericName(s) || isBigCompany(s)) return null;
+  if (isGenericName(s) || isBigCompany(s) || isJunkCompanyName(s)) return null;
   return s;
 }
 
@@ -154,7 +155,8 @@ export function parseFundingHeadlines(title) {
   const t = String(title || '').replace(/\s+/g, ' ').trim();
   if (!t || NOT_STARTUP.test(t) || RUMOUR.test(t)) return [];
   // "X Ventures raises ₹619 Cr" is an investor closing a fund, not a startup raising a round.
-  if (/\b(ventures|capital|partners|fund|investments|advisors|vc)\s+(raises|closes|announces|marks|bags|secures)\b/i.test(t)) return [];
+  if (/\b(ventures|capital|partners|fund|investments|advisors|vc)\s+(?:to\s+|set to\s+|plans to\s+)?(raise|raises|close|closes|announce|announces|marks|bags|secures|launch|launches)\b/i.test(t)) return [];
+  if (/\b(first|second|third|fourth|fifth|sixth|seventh|maiden|debut|new|latest)\s+fund\b/i.test(t)) return [];
   if (!VERB.test(` ${t} `)) return [];
   if (!MONEY.test(t) && !ROUND.test(t) && !/\bfunding\b/i.test(t)) return [];
   let body = t.replace(/^(exclusive|funding alert|breaking|update|report)\s*:\s*/i, '');

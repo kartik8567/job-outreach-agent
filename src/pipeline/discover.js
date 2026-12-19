@@ -29,6 +29,7 @@ import { fetchFundingNews, parseFundingHeadlines, rejectReason } from '../source
 import { ALERT_PLATFORMS, gmailQuery, platformOf, parseAlertHtml } from '../sources/alerts.js';
 import { matchJob, isFresh, MAX_POST_AGE_DAYS } from './match.js';
 import { DISCOVER_SEARCH_SYSTEM, DISCOVER_STRUCTURE_SYSTEM, DISCOVER_SCHEMA, ALERT_EXTRACT_SYSTEM, ALERT_SCHEMA } from './prompts.js';
+import { isJunkCompanyName } from '../lib/names.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // The offline demo's fixtures are dated around this day; freshness is judged against it in mock mode.
@@ -42,6 +43,7 @@ export function loadSeedCompanies() {
 }
 
 export async function upsertCompany({ name, domain, website, source, careersUrl = null, track = 'job', funding = null }) {
+  if (isJunkCompanyName(name)) throw new Error(`"${name}" is not a company name`);
   const d = normalizeDomain(domain || website);
   if (!d) throw new Error(`Cannot work out a domain for ${name}`);
   if (isPlatformHost(d)) throw new Error(`${d} is a job platform, not a company domain`);
@@ -80,7 +82,7 @@ export async function upsertJobPost(companyId, p) {
 }
 
 async function save(post, stats) {
-  if (!post.company || !post.url) { stats.skipped++; return; }
+  if (!post.company || !post.url || isJunkCompanyName(post.company)) { stats.skipped++; return; }
   const r = await resolveDomain({ name: post.company, website: post.domain || post.website, postUrl: post.url });
   let c;
   if (!r) {
@@ -255,9 +257,29 @@ export async function cleanFundedNames({ dryRun = false } = {}) {
   return report;
 }
 
+// Companies whose name is job-alert boilerplate or a headline fragment ("Edit alert", "1 connection", "To"): skipped
+// with the reason, never deleted. Companies with any email are left alone.
+export async function cleanJunkNames({ dryRun = false } = {}) {
+  const { rows } = await query(
+    `SELECT c.id, c.name, c.stage, (SELECT count(*)::int FROM emails e WHERE e.company_id=c.id) AS emails
+     FROM companies c WHERE c.stage <> 'suppressed'
+       AND NOT EXISTS (SELECT 1 FROM events e WHERE e.company_id=c.id AND e.kind='stage' AND e.detail->>'by'='name cleanup')
+     ORDER BY c.id`);
+  const out = { skipped: [], keptWithEmail: [] };
+  for (const c of rows) {
+    if (!isJunkCompanyName(c.name)) continue;
+    const entry = { id: c.id, name: c.name, stage: c.stage };
+    if (c.emails > 0) { out.keptWithEmail.push(entry); continue; }
+    out.skipped.push(entry);
+    if (!dryRun) await setStage(c.id, 'skipped', { by: 'name cleanup', reason: `"${c.name}" is not a company name (job-alert or headline text)`, from: c.stage });
+  }
+  return out;
+}
+
 // Job-alert emails in Kartik's Gmail (read-only). Links in them are tracking links: stored as the Apply link,
 // never fetched. The company's own domain is resolved from its name (known company, seed list, its own site).
 async function saveAlertJob(post, stats) {
+  if (!post.company || isJunkCompanyName(post.company)) { stats.skipped++; return; }
   const r = await resolveFundedDomain({ name: post.company });
   let c;
   if (!r) {

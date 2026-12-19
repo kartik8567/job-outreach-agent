@@ -10,17 +10,21 @@ export async function enqueue(type, payload = {}, { dedupeKey = null, runAt = ne
   return rows[0]?.id || null;
 }
 
-export async function claim() {
+// types: only claim jobs of these types (the worker's send lane takes only send_email jobs, so a Send Kartik
+// pressed never waits behind a long pipeline run).
+export async function claim({ types = null } = {}) {
   const { rows } = await query(
     `UPDATE jobs SET status='running', locked_at=now(), attempts=attempts+1
      WHERE id = (
        SELECT id FROM jobs
-       WHERE (status='queued' AND run_at <= now())
-          OR (status='running' AND locked_at < now() - interval '30 minutes')
+       WHERE ((status='queued' AND run_at <= now())
+          OR (status='running' AND locked_at < now() - interval '3 minutes'))
+         AND ($1::text[] IS NULL OR type = ANY($1::text[]))
        ORDER BY run_at, id
        FOR UPDATE SKIP LOCKED
        LIMIT 1)
      RETURNING *`,
+    [types],
   );
   return rows[0] || null;
 }

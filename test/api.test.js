@@ -44,7 +44,7 @@ test('board groups companies into the pipeline columns and reports cost', async 
   assert.equal(r.status, 200);
   const b = await r.json();
   assert.equal(b.mode, 'mock');
-  assert.deepEqual(b.columns.map((c) => c.title), ['Found', 'Researched', 'Contact found', 'Email ready', 'Draft in Gmail', 'Sent', 'Replied / Interview / Rejected']);
+  assert.deepEqual(b.columns.map((c) => c.title), ['Waiting to be checked', 'Researched', 'Email address', 'Email written', 'Draft saved in Gmail', 'Sent', 'Replied']);
   assert.ok(b.columns[0].items.length >= 5);
   assert.ok('total_usd' in b.costs);
 });

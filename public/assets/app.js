@@ -136,7 +136,7 @@ export function rel(d) {
 // ---------- status colours: one per status, the same everywhere (Tabler colour names)
 // waiting amber, ready blue, drafted violet, sent green, replied/interview teal, error red, closed grey
 const STATUS_COLOR = {
-  queued: 'yellow', needs_website: 'yellow', check: 'yellow',
+  queued: 'secondary', needs_website: 'yellow', check: 'yellow',
   working: 'blue', ready: 'blue', followup: 'blue',
   drafted: 'purple', followup_drafted: 'purple',
   waiting: 'green',
@@ -353,17 +353,45 @@ export function pageHeader({ pretitle, title, subtitle, actions } = {}) {
 }
 
 // ---------- page shell: Tabler horizontal navbar
-export function header(active) {
+// "Working" pill in the top bar while a run (or a single company) is being worked on. Today drives it with its own
+// live data (setRunPill); other pages poll the cheap brief endpoint: every 5 s while active, every 30 s otherwise.
+let runPillEl = null;
+export function setRunPill(live) {
+  if (!runPillEl) return;
+  const on = !!live?.active;
+  runPillEl.hidden = !on;
+  if (!on) return;
+  const down = live.worker && !live.worker.alive;
+  runPillEl.className = `badge run-pill ${down ? 'bg-yellow-lt' : 'bg-blue-lt'}`;
+  runPillEl.title = down ? 'Waiting for the worker to start' : 'See what is happening on Today';
+  runPillEl.replaceChildren(down ? icon('alert', 'icon') : el('span', { class: 'spinner-border spinner-border-sm', 'aria-hidden': 'true' }),
+    el('span', { class: 'pl', text: down ? 'Worker not running' : (live.label ? `${live.label}…` : 'Working…') }));
+}
+function pollRunPill() {
+  let timer = null;
+  const tick = async () => {
+    let live = null;
+    if (!document.hidden) live = await api('GET', '/api/run/live?brief=1').catch(() => null);
+    setRunPill(live);
+    timer = setTimeout(tick, live?.active ? 5000 : 30_000);
+  };
+  tick();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { clearTimeout(timer); tick(); } });
+}
+
+export function header(active, { livePill = true } = {}) {
   const nav = [['/', 'Today', 'home', 'home'], ['/review', 'Review', 'review', 'eye'], ['/emails', 'Emails', 'emails', 'mail'], ['/activity', 'Activity', 'activity', 'activity'], ['/settings', 'Settings', 'settings', 'settings']];
   const chips = el('div', { class: 'app-chips', id: 'chips' });
   const bar = el('header', { class: 'navbar navbar-expand d-print-none app-navbar' }, el('div', { class: 'container-xl' },
     el('a', { href: '/', class: 'navbar-brand', 'aria-label': 'Job Outreach home' }, el('span', { class: 'brand-mark' }, icon('send')), el('span', { class: 'brand-word', text: 'Job Outreach' })),
     el('nav', { 'aria-label': 'Main' }, el('ul', { class: 'navbar-nav' }, nav.map(([href, label, key, ic]) => el('li', { class: `nav-item${key === active ? ' active' : ''}` },
       el('a', { class: 'nav-link', href, 'aria-current': key === active ? 'page' : null }, el('span', { class: 'nav-link-icon' }, icon(ic)), el('span', { class: 'nav-link-title', text: label })))))),
+    runPillEl = el('a', { class: 'badge run-pill bg-blue-lt', href: '/#run', hidden: true, role: 'status', 'aria-live': 'polite' }),
     chips,
     el('button', { class: 'btn btn-ghost-secondary btn-sm signout', type: 'button', title: 'Sign out', onclick: async () => { await api('POST', '/api/logout').catch(() => {}); location.href = '/login'; } },
       icon('logout'), el('span', { class: 'signout-text', text: 'Sign out' }))));
   (document.querySelector('.page') || document.body).prepend(bar);
+  if (livePill && active !== 'login') pollRunPill();
   return chips;
 }
 
@@ -395,8 +423,8 @@ export const CATEGORIES = {
   sent: { label: 'Sent', color: 'green', icon: 'send' },
   replied: { label: 'Replied', color: 'teal', icon: 'reply' },
   followup: { label: 'Follow-up due', color: 'azure', icon: 'reply' },
-  fix: { label: 'Needs fix', color: 'orange', icon: 'alert' },
-  skipped: { label: 'Skipped', color: 'secondary', icon: 'skip' },
+  fix: { label: 'Needs a small fix', color: 'orange', icon: 'alert' },
+  skipped: { label: 'Not a fit', color: 'secondary', icon: 'skip' },
   bounced: { label: 'Bounced', color: 'red', icon: 'alert' },
 };
 export const CATEGORY_ORDER = Object.keys(CATEGORIES);
