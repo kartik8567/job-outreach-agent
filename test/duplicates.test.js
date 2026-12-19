@@ -172,3 +172,11 @@ test('one category per email: sent, follow-up due after 6 days, replied, bounced
   } finally { server.close(); }
   assert.match(contactedReason(await findContacted({ companyId: b.id })), /Already emailed Tiffinbox( Labs)? on \d+ \w+ \(to jobs@tiffinbox\.example\)/);
 });
+
+test('send guard: an email to a skipped company is refused', async () => {
+  await sentA();
+  const s = await twin({ name: 'Ledgerly Books', domain: 'ledgerlybooks.example', to: 'jobs@ledgerlybooks.example' });
+  await query(`UPDATE companies SET stage='skipped' WHERE id=$1`, [s.email.company_id]);
+  assert.equal((await sendBlocker({ ...s.email }))?.code, 'skipped');
+  await assert.rejects(requestSend(s.email.id), /skipped/);
+});

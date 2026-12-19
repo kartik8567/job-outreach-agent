@@ -99,6 +99,9 @@ export async function sendBlocker(e, { status = null, skipCap = false, db = { qu
   if (['sent', 'replied'].includes(e.status) || e.send_state === 'sent') return { code: 'sent', reason: 'Already sent' };
   if (e.send_state === 'bounced') return { code: 'bounced', reason: 'This address bounced' };
   if (!['ready', 'drafted'].includes(e.status)) return { code: 'state', reason: `Cannot send from status ${e.status}` };
+  // Never to a company that was skipped (by Kartik or by the company check) or is on the do-not-contact list.
+  const stage = e.company_stage ?? (await db.query('SELECT stage FROM companies WHERE id = $1', [e.company_id])).rows[0]?.stage;
+  if (['skipped', 'suppressed'].includes(stage)) return { code: 'skipped', reason: 'This company is skipped. Un-skip it first if you still want to email them.' };
   if (e.kind === 'followup') {
     // The one planned follow-up: to the same company and address as the sent first email, in its thread.
     const { rows: [p] } = await db.query('SELECT status, company_id, to_email, kind FROM emails WHERE id = $1', [e.parent_id]);
