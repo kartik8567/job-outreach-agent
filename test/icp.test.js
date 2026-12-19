@@ -2,7 +2,7 @@
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { scoreIcp, precheckIcp, scamReason, screenCompany, icpGate, withModelVerdict } from '../src/pipeline/icp.js';
-import { autoResolveWebsites, checkSite, resolveWebsite, siteNameMatches } from '../src/pipeline/website.js';
+import { autoResolveWebsites, checkSite, resolveWebsite, siteNameMatches, looksLikeNewsOrDirectory, findWebsiteNow } from '../src/pipeline/website.js';
 import { processCompany } from '../src/pipeline/run.js';
 import { saveSettings } from '../src/lib/store.js';
 import { sourceLabel, displayStatus } from '../src/lib/status.js';
@@ -293,4 +293,33 @@ test('a found company whose stored domain is parked goes back to "needs website"
   assert.equal(c.stage, 'domain_unverified');
   assert.equal(c.domain, null);
   assert.equal(c.icp.website.rejected, 'soketai.example');
+});
+
+test('the website search never takes a news, data or directory site for the company', async () => {
+  const newsHome = page('CIOL - Latest news on tech, startups and enterprise IT',
+    '<p>Latest news. Top stories. Subscribe to our newsletter.</p><p>Hylan Power One raises seed funding for green hydrogen.</p><p>Hylan Power One bags $2M.</p><p>Another startup raises Series A.</p>');
+  const dirPage = page('Hylan Power One - Company Profile', '<p>Company profile. Employees: 11-50. Headquarters: Pune. Competitors. Total funding.</p><p>Hylan Power One</p>');
+  const realSite = page('Hylan | Green hydrogen systems', '<p>Hylan builds electrolysers for green hydrogen in India.</p>');
+  assert.equal(looksLikeNewsOrDirectory({ title: 'CIOL - Latest news', text: 'Latest news. Top stories. Subscribe to our newsletter.' }), 'news site');
+  assert.equal(looksLikeNewsOrDirectory({ title: 'Acme | Payments API', text: 'Acme raises Series A (press). Read our docs.' }), null);
+
+  const answers = { 'Hylan Power One': 'https://www.ciol.com/', 'Tracxn Test': 'https://profiles.example-directory.com/hylan' };
+  let llmText = answers['Hylan Power One'];
+  let sources = [{ url: 'https://www.ciol.com/hylan-power-one-raises', title: 'Hylan raises' }, { url: 'https://dealroom.co/companies/hylan', title: 'Hylan' }];
+  const llm = { async run(task) { return { text: llmText, json: null, sources, usage: { input_tokens: 3000, output_tokens: 40, web_searches: 1 } }; } };
+  useMocks({ llm, http: createMockHttp({ 'https://ciol.com': newsHome }) });
+  await saveSettings({ allowWebsiteSearch: true });
+  const id = await company({ name: 'Hylan Power One', stage: 'domain_unverified', source: 'funding:Google News', funding: { title: 'Hylan Power One raises seed funding' } });
+  let r = await findWebsiteNow(id);
+  assert.equal(r.found, null, 'a news homepage that mentions the company is not its website');
+  assert.ok(r.tried.some((t) => /rejected ciol\.com|ignored news\/data sites: .*ciol\.com/.test(t)), r.tried.join(' | '));
+  assert.equal(await stageOf(id), 'domain_unverified');
+
+  // A directory page whose domain does not fit the name is turned down too; the real site is taken.
+  llmText = 'https://example-directory.com/hylan https://gohylan.com';
+  sources = [{ url: 'https://gohylan.com/', title: 'Hylan' }];
+  useMocks({ llm, http: createMockHttp({ 'https://example-directory.com': dirPage, 'https://gohylan.com': realSite }) });
+  const id2 = await company({ name: 'Hylan', stage: 'domain_unverified', source: 'funding:Google News', funding: { title: 'Hylan raises seed funding' } });
+  r = await findWebsiteNow(id2);
+  assert.equal(r.found, 'gohylan.com');
 });

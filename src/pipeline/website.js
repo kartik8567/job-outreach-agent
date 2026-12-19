@@ -27,7 +27,33 @@ export const NOT_OWN_SITE = ['sequoiacap.com', 'peakxv.com', 'accel.com', 'blume
   'medianama.com', 'the-ken.com', 'trak.in', 'startupstorymedia.com', 'startuptalky.com', 'outlookbusiness.com', 'businesstoday.in',
   'indiatoday.in', 'theprint.in', 'scroll.in', 'thequint.com', 'yahoo.com', 'msn.com', 'bing.com', 'apnews.com', 'bbc.com', 'cnbc.com',
   'fortune.com', 'wsj.com', 'ft.com', 'nytimes.com', 'economictimes.com', 'etnownews.com', 'startupnews.fyi', 'entrepreneur.com',
-  'dealstreetasia.com', 'techinasia.com', 'pitchbook.com', 'cbinsights.com', 'producthunt.com', 'f6s.com', 'angellist.com', 'dnb.com'];
+  'dealstreetasia.com', 'techinasia.com', 'pitchbook.com', 'cbinsights.com', 'producthunt.com', 'f6s.com', 'angellist.com', 'dnb.com',
+  // news and data sites the 1-search finder returned or is likely to return
+  'ciol.com', 'cxotoday.com', 'dealroom.co', 'zoominfo.com', 'owler.com', 'apollo.io', 'rocketreach.co', 'signalhire.com', 'leadiq.com',
+  'lusha.com', 'contactout.com', 'datanyze.com', 'theorg.com', 'growjo.com', 'craft.co', 'golden.com', 'startup-seeker.com',
+  'startupseeker.com', 'startuphub.ai', 'indianstartupnews.com', 'startuppedia.in', 'siliconindia.com', 'techgraph.co', 'techobserver.in',
+  'expresscomputer.in', 'dqindia.com', 'newsbytesapp.com', 'techcircle.in', 'thecaptable.com', 'businessinsider.in', 'firstpost.com',
+  'deccanherald.com', 'telegraphindia.com', 'outlookindia.com', 'theweek.in', 'prnewswire.com', 'businesswire.com', 'globenewswire.com',
+  'einpresswire.com', 'eu-startups.com', 'sifted.eu', 'tech.eu', 'dailyhunt.in', 'inshorts.com', 'gadgets360.com', 'thestartupmag.com',
+  'indiaai.gov.in', 'startupindia.gov.in', 'yahoo.co.in', 'linkedin.com', 'privco.com', 'similarweb.com', 'builtwith.com'];
+
+// A homepage that reads like news, a data site or a company directory. Such sites mention many companies,
+// so finding the company's name on them proves nothing.
+const NEWS_WORDS = /\b(latest news|breaking news|top stories|trending stories|subscribe to (?:our )?newsletter|editor'?s? (?:pick|choice)|press releases?|newsletter|journalism|published on|read more)\b/gi;
+const DIRECTORY_WORDS = /\b(company profile|employees|headquarters|annual revenue|competitors|funding rounds|total funding|contact (?:info|information|details)|org chart|similar companies|tech stack)\b/gi;
+const FUNDING_WORDS = /\b(raises|raised|secures|bags|funding round|seed round|series [a-e]|pre-seed)\b/gi;
+const NEWSY_TITLE = /\b(news|media|times|magazine|daily|journal|insider|wire|herald|tribune|chronicle|digest|report|today)\b/i;
+export function looksLikeNewsOrDirectory(site) {
+  const t = `${site.title || ''} ${site.description || ''} ${String(site.text || '').slice(0, 20000)}`;
+  const count = (re) => new Set((t.match(re) || []).map((m) => m.toLowerCase())).size;
+  const fund = (t.match(FUNDING_WORDS) || []).length;
+  const brand = String(site.siteName || site.title || '').split(/[|\-–—:]/)[0];
+  if (count(NEWS_WORDS) >= 3) return 'news site';
+  if (count(DIRECTORY_WORDS) >= 3) return 'company directory or data site';
+  if (fund >= 5) return 'news site (many funding stories)';
+  if (NEWSY_TITLE.test(brand) && fund >= 1) return 'news site';
+  return null;
+}
 
 export function isNotOwnSite(urlOrHost) {
   const d = normalizeDomain(urlOrHost);
@@ -121,6 +147,7 @@ export async function fromArticle(http, name, articleUrl, tried) {
   const order = [...cands.entries()].sort((a, b) => b[1] - a[1]).map(([d]) => d).slice(0, 3);
   for (const d of order) {
     const site = await checkSite(http, `https://${d}`, name);
+    if (site.reachable && cands.get(d) !== 2 && looksLikeNewsOrDirectory(site)) continue;
     if (accept(site) || (site.reachable && !site.parked && cands.get(d) === 2 && !site.redirected)) {
       return { domain: d, website: `https://${d}`, how: `linked from the funding article (${hostOf(articleUrl)})` };
     }
@@ -191,7 +218,7 @@ export async function fromGuesses(http, name, tried, { context = '', cands = nul
 }
 
 // d. One web search (paid: $0.01 plus a few tokens). Only URLs that came back from the search are considered.
-export const FIND_WEBSITE_SYSTEM = 'Find the official website of the company described. Use one web search. Reply with the official homepage URL only, or "none" if you are not sure. Never give news, social media, investor, job board or directory sites.';
+export const FIND_WEBSITE_SYSTEM = 'Find the official homepage of the company described: the site the company itself runs. Use one web search. Reply with that one URL on its own, or "none" if you are not sure. Never give a news article, news site, press release, social media page, investor page, job board, startup database or company directory (Crunchbase, Tracxn, ZoomInfo, Dealroom and the like), even if it is the only result.';
 export const WEBSITE_SEARCH_WORST_USD = 0.02;
 
 export async function fromSearch(http, company, { canSpend = null, tried, cands = null }) {
@@ -210,17 +237,24 @@ export async function fromSearch(http, company, { canSpend = null, tried, cands 
     tools: [webSearchTool(1)], maxTokens: 600, allowTruncated: true, input: { name: company.name, hint },
   });
   await recordUsage({ companyId: company.id, stage: 'website', model, ...out.usage });
-  const urls = new Set();
-  for (const s of out.sources || []) urls.add(s.url);
-  for (const m of String(out.text || '').matchAll(/https?:\/\/[^\s)"'<>\]]+/g)) urls.add(m[0]);
-  const searched = new Set((out.sources || []).map((s) => normalizeDomain(s.url)));
-  const roots = [...new Set([...urls].map(rootOf).filter(Boolean))]
-    .filter((r) => !isNotOwnSite(r) && (searched.has(normalizeDomain(r)) || domainMatchesName(r, company.name)));
-  roots.sort((a, b) => Number(domainMatchesName(b, company.name)) - Number(domainMatchesName(a, company.name)));
-  for (const r of roots.slice(0, 3)) {
+  const answer = [...String(out.text || '').matchAll(/https?:\/\/[^\s)"'<>\]]+/g)].map((m) => rootOf(m[0])).filter(Boolean);
+  const fromSources = (out.sources || []).map((s) => rootOf(s.url)).filter((r) => r && domainMatchesName(r, company.name));
+  const roots = [...new Set([...answer, ...fromSources])];
+  const blocked = roots.filter((r) => isNotOwnSite(r));
+  if (blocked.length) tried.push(`ignored news/data sites: ${blocked.map(normalizeDomain).join(', ')}`);
+  const ordered = roots.filter((r) => !isNotOwnSite(r))
+    .sort((a, b) => Number(domainMatchesName(b, company.name)) - Number(domainMatchesName(a, company.name)));
+  for (const r of ordered.slice(0, 3)) {
     const site = await checkSite(http, r, company.name);
-    if (accept(site)) return { domain: normalizeDomain(r), website: r, how: 'found with 1 web search, and the site names the company' };
-    if (cands && site.reachable && !site.parked) cands.push({ url: r, title: site.title.slice(0, 90), why: 'came back from the web search' });
+    const d = normalizeDomain(r);
+    const newsy = site.reachable ? looksLikeNewsOrDirectory(site) : null;
+    if (newsy) { tried.push(`rejected ${d}: looks like a ${newsy}`); continue; }
+    const nameFits = domainMatchesName(r, company.name);
+    if (accept(site) && (nameFits || site.named === 'title')) {
+      return { domain: d, website: r, how: 'found with 1 web search; the site is the company\'s own and names it' };
+    }
+    if (site.reachable && !site.parked && !nameFits && site.named !== 'title') tried.push(`rejected ${d}: its title does not name ${company.name}`);
+    if (cands && site.reachable && !site.parked && (nameFits || site.named === 'title')) cands.push({ url: r, title: site.title.slice(0, 90), why: 'came back from the web search' });
   }
   return null;
 }
